@@ -13,13 +13,13 @@ Controller plugin (VST3 and standalone, Linux first) for the Novation UltraNova,
 ## Status
 **Early build, backend v0.2 (not released yet).** A MIDI controller plugin (VST3 and standalone) that sends and receives the CC and NRPN messages listed in [map/params.csv](map/params.csv).
 
-- 483 parameters from Novation's MIDI assignments: 108 CC, 374 NRPN (envelopes, LFOs, FX, EQ, compressors, arpeggiator, gator, vocoder, 20 mod matrix slots, touch and solo controls, global audio setup) and ClockBPM as a 14 bit NRPN. Spare and packed-special NRPNs are left out on purpose.
+- 482 parameters from Novation's MIDI assignments: 107 CC, 374 NRPN (envelopes, LFOs, FX, EQ, compressors, arpeggiator, gator, vocoder, 20 mod matrix slots, touch and solo controls, global audio setup) and ClockBPM as a 14 bit NRPN. Spare and packed-special NRPNs are left out on purpose.
 - The backend follows the rules printed in that document: nrpnMSB is 0 at power-up and after every data entry (so the panel's two-message NRPNs are understood), 14 bit values are sent as dataMSB then dataLSB, other controllers inside a sequence do not break it, touch and solo use 0..63 off and 64..127 on.
 - Outgoing messages are queued: the newest value per parameter wins, parameters go out in turn, and an NRPN sequence is never cut in half. At most 48 messages leave per audio block.
 - Global / audio setup values are never automated and are not sent by "Send all".
 - **None are tested on the real device yet.** Value ranges and names of choices (filter types, waveforms, effects, mod sources) are not in the source, so ranges are assumed 0 to 127 and marked that way in the plugin.
 - Tests (`sh tests/run.sh`, pure C++, no JUCE): a software model of the device written from the document checks every map entry at its minimum, middle, maximum and default on three MIDI channels, plus decoder, queue, device-inquiry parsing and fuzz runs under address and undefined-behaviour checks. The model checks that our messages follow the document, it is not a recording of the real device.
-- **Librarian page (files only):** open, edit, search, import, export, back up and restore patch banks (.syx files) in a library folder, with category, genre, favourites and undo. It never talks to the synth: Grab, Init, audition and send wait for a capture of the Novation Librarian (the SysEx request message is in no document we have). Covered by `tests/test_library.cpp`.
+- **Librarian page:** Grab the current sound of the synth (all controls move to match), copy a whole bank from the synth to your computer, try a patch in the synth's edit buffer, and open, edit, search, import, export, back up and restore patch banks (.syx files) in a library folder, with category, genre, favourites and undo. Nothing here ever writes to a stored slot of the synth. **The synth side is not yet tested on a real UltraNova**, only against a simulated one (`tests/test_device.cpp`). Init and storing to a slot are not there yet.
 - Builds in CI on Linux, Windows and macOS. Not tested in a DAW yet.
 
 ## Download

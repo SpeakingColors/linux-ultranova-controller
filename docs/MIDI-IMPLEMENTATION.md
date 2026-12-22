@@ -6,7 +6,7 @@ Source tag for every CC and NRPN number on this page: official: Novation "UltraN
 
 - **documented**: the address and name are printed in the Novation document above. This is the status of every CC and NRPN row below and in `map/params.csv`.
 - **captured**: seen in a capture from the owner's device. Nothing in this repository is captured yet except the patch dump layout at the end of this file.
-- **untested**: not tried on real hardware. Every row of the map is untested (`hw` is 0 for all 483 entries in `map/params.csv`), and value ranges are assumed 0 to 127 unless `range_src` says `manual`.
+- **untested**: not tried on real hardware. Every row of the map is untested (`hw` is 0 for all 482 entries in `map/params.csv`), and value ranges are assumed 0 to 127 unless `range_src` says `manual`.
 
 ## Source quirks
 
@@ -204,5 +204,12 @@ Not from Novation's document: this was checked on a real bank file (67,328 bytes
 
 - One patch is one SysEx message of 526 bytes: `F0 00 20 29 03 01 7F 01 00 09 04 00`, then the patch number (0 to 127), then `00 2A`, then a 16 character ASCII name padded with spaces, then 494 bytes of patch data, then `F7`.
 - Byte offsets: 0 to 11 header, 12 patch number, 13 and 14 `00 2A`, 15 to 30 name, 31 to 524 data, 525 `F7`.
-- The patch data bytes are not decoded anywhere in this project. The library never reads or changes them; it only edits the name and renumbers byte 12 when a bank is exported.
-- The message that asks the synth for a patch is not known. Reading from the synth waits for a capture.
+- The library never changes the patch data bytes; it only edits the name and renumbers byte 12 when a bank is exported. `src/PatchMap.h` says which byte holds which control (418 controls), checked on the same bank file for values in range.
+- Bytes 9, 10, 13 and 14 are the same in that file but may depend on the synth's version, so they are not checked.
+
+## Talking to the synth (UNTESTED on a real UltraNova)
+
+- Read the current sound: `F0 00 20 29 03 01 7F 40 21 00 00 00 00 F7`. Read a stored patch: `F0 00 20 29 03 01 7F 41 21 00 00 bb pp F7` (bank 1 to 4, patch 0 to 127). The expected answer is a patch dump; byte 7 is 00 for the edit buffer and 01 for a stored patch.
+- Try a patch: the same dump with byte 7 = 00 and bank and patch 0 goes to the edit buffer (temporary memory).
+- A bank is read one patch at a time, each request only after the last answer, with one retry and a 2 second limit.
+- Novation SysEx that arrives is never passed on by the plugin.

@@ -1,5 +1,5 @@
 # Intro
-UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the Novation UltraNova, so you can control the synth from your DAW, automate it, and see its settings change in the plugin. It is an early build: the window is the full design with live pages, and some controls (the Animate page, the slot editor at the top left of the Modulation page) are still pictures. The Librarian page works on files only: it never talks to the synth yet.
+UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the Novation UltraNova, so you can control the synth from your DAW, automate it, and see its settings change in the plugin. It is an early build: the window is the full design with live pages, and some controls (the Animate page, the slot editor at the top left of the Modulation page) are still pictures. The Librarian page can read sounds from the synth, but this part is new and not yet tested on a real UltraNova.
 
 # Quick start
 - On the Novation UltraNova, turn on MIDI CC receive and transmit (and NRPN where the device has the option).
@@ -9,9 +9,9 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - Every control is an automatable parameter in your DAW.
 
 # Honest status
-- The map has 483 entries (CC and NRPN). It was written from the maker's documentation, nothing was invented.
-- None of the 483 controls has been tested on the real device. Every control is marked "not tested on hardware yet" in the list. A range that the documentation does not print is assumed to be 0 to 127 and is marked that way.
-- The Librarian page keeps patch banks (.syx files) on your computer. It cannot yet read patches from the UltraNova or send them to it: the message that asks the synth for a patch is not in any document we have, so those buttons are dimmed and say why. Only messages listed in the map are sent.
+- The map has 482 entries (CC and NRPN). It was written from the maker's documentation, nothing was invented.
+- None of the 482 controls has been tested on the real device. Every control is marked "not tested on hardware yet" in the list. A range that the documentation does not print is assumed to be 0 to 127 and is marked that way.
+- The Librarian page reads the current sound or a whole bank from the UltraNova and can try a patch in the edit buffer. This was only tested against a simulated synth. It never writes to a stored slot.
 - Incoming messages from the device are consumed by the plugin and never echoed back. At most 16 values are sent per audio block so the device is not flooded.
 
 # Pages and live displays
@@ -24,14 +24,19 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - Lists whose order the maker's document does not print (drive types, routing, modes) use an assumed order, stated in the tooltip, until checked on a real UltraNova.
 - Values show as plain controller numbers (centred ones as minus 64 to plus 63) because the document gives no real units.
 
-# Librarian (files only)
+# Librarian
+- Grab: asks the UltraNova for the sound you are playing, moves every control to match and keeps a copy under Grabbed Patches. It only reads.
+- Bank A to Bank D under "On my UltraNova": click one to copy its 128 patches into a new bank under My Patches. It only reads, and makes a good backup.
+- Right-click a patch, Try on the UltraNova: plays it from the synth's edit buffer. Nothing is stored; edits you had not saved on the synth are replaced.
+- In the standalone app open Options, Audio/MIDI Settings: tick the UltraNova as MIDI input and choose it as MIDI output. An audio output must be running too, or no MIDI moves. Close the Novation apps first.
+- If something goes wrong, device-log.txt in the library folder holds the last exchange with the synth. It never leaves your computer.
 - Your patch banks are ordinary .syx files in a library folder (default: Studio 87/UltraNova Controller/library in your user data folder; right-click the tree, Choose library folder, to change it). Every change is saved to the file at once. Undo and Redo (Ctrl+Z, Ctrl+Y) step through the edits of the open bank.
 - Tree on the left: folders and banks. Click a bank to open it; the list shows up to 128 patches with name, category, genre and a favourite star. The search box filters by name, category or genre.
 - Double-click a patch to rename it (16 characters). Right-click a patch: category, genre, favourite, move up or down, remove from the bank, export as .syx. Right-click the tree: new folder, new bank, import a .syx file, rename, move to the trash, export a bank, backup the whole library, restore from a backup, show the folder.
 - Drop .syx files on the list: onto an open bank they are added to it, otherwise each file becomes a new bank in the selected folder. Files that are not UltraNova patch dumps are skipped and the message line says how many.
 - Category, genre and favourites are stored in a small .meta file next to each bank; they follow the patch even if you reorder the bank in another program. The patch bytes themselves are never read or changed except the name and, when a bank is exported, the slot number.
 - Backup copies the library folder to a new folder named UltraNova-library-<date>. Restore never deletes or overwrites: a file that differs is added as "<name> (restored)".
-- Not available yet: Grab, Reset (Init), audition, send to the synth and reading the synth's own banks. They need the synth's SysEx request message, which waits for a capture of the Novation Librarian.
+- Not available yet: Reset (Init) and storing a patch to a slot of the synth.
 
 # Window
 - Resize by dragging any edge or corner; the shape stays the same, and the window opens at the size you left it. Hover a control for its address (CC or NRPN number).

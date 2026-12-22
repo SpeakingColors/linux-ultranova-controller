@@ -3,12 +3,10 @@
 // What it knows, and where that comes from:
 //  - A patch dump is one SysEx message of 526 bytes. The header layout (bytes 0..14), the 16 character ASCII name that
 //    starts at byte 15 and the closing F7 were verified on a real 128 patch bank file (see docs/MIDI-IMPLEMENTATION.md).
-//  - Bytes 31..524 are patch data. They are NEVER read, decoded or changed here. Novation's byte layout is not public in
-//    the documents we have, so nothing in this file guesses it.
+//  - Bytes 31..524 are patch data. They are never decoded or changed here (src/PatchMap.h says which byte is which control).
 //  - The only bytes this code ever writes are the slot number (byte 12, renumbered when a bank is exported) and the name.
 //  - Category, genre and favourite star are not in the dump. They live in a small sidecar file next to each bank.
-//  - Nothing here talks to the device. Grab, send and audition wait for a capture of the Novation Librarian
-//    (the SysEx request message is not in any document we have).
+//  - Nothing here talks to the device: that is src/Device.h.
 #pragma once
 #include <algorithm>
 #include <cctype>
@@ -43,8 +41,8 @@ inline bool validate(const uint8_t* d, size_t n, std::string* why = nullptr)
 {
     auto no = [&](const char* m) { if (why) *why = m; return false; };
     if (n != kPatchSize) return no("not 526 bytes long");
-    for (size_t i = 0; i < headerPrefix().size(); ++i) if (d[i] != headerPrefix()[i]) return no("header is not an UltraNova patch dump");
-    if (d[13] != 0x00 || d[14] != 0x2A) return no("header end bytes differ");
+    // bytes 9, 10, 13 and 14 are the same in the one bank file we have but may depend on the synth's version, so they are not checked
+    for (size_t i = 0; i < headerPrefix().size(); ++i) if (i != 9 && i != 10 && d[i] != headerPrefix()[i]) return no("header is not an UltraNova patch dump");
     if (d[kPatchSize - 1] != 0xF7) return no("does not end with F7");
     for (size_t i = 1; i + 1 < n; ++i) if (d[i] > 0x7F) return no("data byte above 127");
     return true;

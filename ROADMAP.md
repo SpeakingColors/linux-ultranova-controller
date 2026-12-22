@@ -22,7 +22,8 @@ Editor for the Novation UltraNova, in the look of the Novation editor.
 
 - [ ] Wave table names and the CC value to name mapping (the MIDI doc gives CC 19, 29 and 41 for the oscillator waveforms but no value list)
 - [ ] Real MIDI I/O behind the mockup controls
-- [ ] Librarian, device side (needs a capture of the Novation Librarian on Windows: the request for one patch and for a bank, and what the synth answers): Grab, send, audition, Reset (Init), reading the synth's banks
+- [x] Librarian, device side: Grab, read a bank, try a patch in the edit buffer (src/Device.h, simulated synth only)
+- [ ] Test Grab, bank read and try on the real UltraNova; then Reset (Init) and storing to a slot, with a backup first
 - [ ] Librarian: test with a real 128 patch bank file and on the real synth; drag a bank out of the window; own category and genre lists in settings
 
 ## Every cat plugin

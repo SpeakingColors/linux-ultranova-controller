@@ -5,6 +5,7 @@
 #include <memory>
 #include "BinaryData.h"
 #include "MidiCore.h"
+#include "Device.h"
 #include "ui/UnovaUi.h"
 #include "catui/CatFrame.h"
 #include "catui/RenderGate.h"
@@ -20,7 +21,7 @@ ctl::ParseResult loadMap()
 }
 }
 
-class CtlProcessor : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener, private juce::Timer
+class CtlProcessor : public juce::AudioProcessor, public dev::Port, private juce::AudioProcessorParameter::Listener, private juce::Timer
 {
 public:
     CtlProcessor() : AudioProcessor(BusesProperties()), mapRes(loadMap()), decoder(mapRes.params), outbox(mapRes.params)
@@ -55,28 +56,50 @@ public:
     // Pushes the plugin's values to the device. Global / audio setup values are left out on purpose.
     void sendAll() { for (size_t i = 0; i < slots.size(); ++i) if (!mapRes.params[size_t(slots[i].map)].isGlobal()) pending[i] = slots[i].param->get(); }
 
+    // ----- the synth side of the librarian (dev::Port, message thread) -----
+    bool sendSysex(const dev::Raw& r) override
+    {
+        if (r.empty() || r.size() > sysexOut.size() || sysexOutLen.load(std::memory_order_acquire) != 0) return false;
+        std::copy(r.begin(), r.end(), sysexOut.begin()); sysexOutLen.store(int(r.size()), std::memory_order_release); return true;
+    }
+    bool popSysex(dev::Raw& r) override
+    {
+        if (sysexFifo.getNumReady() < 2) return false;
+        juce::uint8 h[2]; readFifo(h, 2); r.resize(size_t(h[0] << 8 | h[1])); readFifo(r.data(), int(r.size())); return true;
+    }
+    // Shows a patch on the controls. Nothing is sent: the synth already has this sound.
+    void applyPatch(const dev::Raw& r) override
+    {
+        dev::forEachValue(r, [this](const char* id, int v)
+        { for (size_t i = 0; i < slots.size(); ++i) if (mapRes.params[size_t(slots[i].map)].id == id) { const auto rg = slots[i].param->getRange(); incoming[i] = juce::jlimit(rg.getStart(), rg.getEnd(), v); break; } });
+    }
+    juce::uint32 blocksRun() const { return blocks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
+
     void prepareToPlay(double, int) override { decoder.reset(); }
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout&) const override { return true; }
 
     void processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override
     {
-        juce::ScopedNoDenormals nd; audio.clear();
+        juce::ScopedNoDenormals nd; audio.clear(); blocks.fetch_add(1);
         // 1. incoming from the device: CC messages are consumed here, everything else passes through unchanged
         // only the selected MIDI channel is read; controllers on other channels pass through unchanged
         const int sendCh = channelParam->get();
-        juce::MidiBuffer passthru;
+        juce::MidiBuffer passthru; const bool standalone = wrapperType == wrapperType_Standalone;
         for (const auto meta : midi)
         {
+            // Novation SysEx is for the librarian and never passes on: a dump sent straight back could be taken as a write
+            if (dev::isNovation(meta.data, size_t(meta.numBytes))) { storeSysex(meta.data, meta.numBytes); continue; }
             const auto msg = meta.getMessage();
             if (msg.isController() && ctl::channelAccepted(inChannelParam->get(), msg.getChannel(), sendCh))
             {
                 if (auto e = decoder.feedCC(msg.getControllerNumber(), msg.getControllerValue()))
                     for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; break; }
             }
-            else passthru.addEvent(msg, meta.samplePosition);
+            else if (!standalone) passthru.addEvent(msg, meta.samplePosition);   // in the standalone app this would echo the synth's own notes back to it
         }
         midi.swapWith(passthru);
+        if (const int len = sysexOutLen.load(std::memory_order_acquire); len > 0) { midi.addEvent(sysexOut.data(), len, 0); sysexOutLen.store(0, std::memory_order_release); }
         // 2. outgoing: changed parameters, a few per block
         outbox.setChannel(channelParam->get());
         for (size_t i = 0; i < slots.size(); ++i) { const int v = pending[i].exchange(-1); if (v >= 0) outbox.set(size_t(slots[i].map), v); }
@@ -124,6 +147,17 @@ public:
     juce::String libraryRoot;   // folder of the Librarian page; empty means the default (Studio 87/UltraNova Controller/library in the user data folder)
     int editorWidth = 0;   // window width the user last chose, kept in the saved state so the window opens the same size next time
 private:
+    void readFifo(juce::uint8* to, int n)
+    { int a, na, b, nb; sysexFifo.prepareToRead(n, a, na, b, nb); std::copy_n(sysexIn.begin() + a, na, to); std::copy_n(sysexIn.begin() + b, nb, to + na); sysexFifo.finishedRead(na + nb); }
+    void storeSysex(const juce::uint8* d, int n)   // audio thread, no allocation; a message that does not fit is dropped whole
+    {
+        if (n > 8192 || sysexFifo.getFreeSpace() < n + 2) return;
+        const juce::uint8 h[2] = { juce::uint8(n >> 8), juce::uint8(n & 255) }; int a, na, b, nb; sysexFifo.prepareToWrite(n + 2, a, na, b, nb);
+        for (int i = 0; i < n + 2; ++i) sysexIn[size_t(i < na ? a + i : b + i - na)] = i < 2 ? h[i] : d[i - 2];
+        sysexFifo.finishedWrite(n + 2);
+    }
+    juce::AbstractFifo sysexFifo { 65536 }; std::vector<juce::uint8> sysexIn = std::vector<juce::uint8>(65536);
+    std::array<juce::uint8, 1024> sysexOut {}; std::atomic<int> sysexOutLen { 0 }; std::atomic<juce::uint32> blocks { 0 };
     static bool readInt(const juce::XmlElement& x, const juce::String& name, int lo, int hi, int& out)
     {
         return x.hasAttribute(name) && ctl::stateInt(x.getStringAttribute(name).trim().toStdString(), lo, hi, out);
@@ -131,13 +165,14 @@ private:
     void setFromState(Slot& s, int v)
     {
         const size_t i = size_t(&s - slots.data()); const auto r = s.param->getRange();
-        v = juce::jlimit(r.getStart(), r.getEnd(), v); lastRecv[i] = v; *s.param = v;   // restoring a project does not send MIDI
+        v = juce::jlimit(r.getStart(), r.getEnd(), v); if (s.param->get() == v) return;   // unchanged: remembering it would swallow the next real move to this value
+        lastRecv[i] = v; *s.param = v;   // restoring a project does not send MIDI
     }
     void parameterValueChanged(int, float) override {}
     void parameterGestureChanged(int, bool) override {}
     void timerCallback() override
     {
-        if (lastSeen.size() != slots.size()) { lastSeen.resize(slots.size()); for (size_t i = 0; i < slots.size(); ++i) lastSeen[i] = slots[i].param->get(); }
+        if (lastSeen.size() != slots.size()) { lastSeen.resize(slots.size()); for (size_t i = 0; i < slots.size(); ++i) { lastSeen[i] = slots[i].param->get(); lastRecv[i] = -1; } }
         // device to host: a parameter set from incoming MIDI is never sent back out
         for (size_t i = 0; i < slots.size(); ++i)
         {
@@ -241,6 +276,7 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
     ed->restoreWidth(editorWidth); ed->onWidth = [this](int w) { editorWidth = w; };
     ed->getLibraryRoot = [this] { return libraryRoot.isNotEmpty() ? juce::File(libraryRoot) : unova::defaultLibraryRoot(); };
     ed->setLibraryRoot = [this](const juce::File& f) { libraryRoot = f.getFullPathName(); };
+    ed->port = this; ed->blocksRun = [this] { return blocksRun(); };
     ed->showPage(std::getenv("UNOVA_PAGE") ? std::getenv("UNOVA_PAGE") : "osc");   // build the first page again now that the hooks exist
     ed->openAllParameters = [this]
     {

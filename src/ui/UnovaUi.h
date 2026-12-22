@@ -763,6 +763,8 @@ class Content : public juce::Component, private juce::Timer
 {
 public:
     std::function<void()> onZoom, onInfo, onAll, onReset100;
+    juce::String patchName;   // empty until a patch was read from or sent to the synth
+    dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;   // the synth side of the Librarian
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;   // where the Librarian keeps its banks (saved with the plugin state)
     Content(juce::AudioProcessor& p) : proc(p) { setSize(kW, kH); setOpaque(true); startTimerHz(20); }
     ~Content() override { stopTimer(); knobs.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); }
@@ -789,6 +791,8 @@ public:
     {
         const juce::File root = getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot();
         libView = std::make_unique<LibraryView>(data->lib, root, [](float px) { return makeFont(400, false, px); });
+        libView->onPatchName = [this](const juce::String& n) { patchName = n; };
+        libView->port = port; libView->blocksRun = blocksRun;
         libView->onRootChanged = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
         libView->setBounds(0, 0, kW, kH); addAndMakeVisible(*libView);
     }
@@ -803,6 +807,7 @@ public:
         for (size_t i = 0; i < data->runs.size(); ++i)
         {
             const auto& r = data->runs[i]; if (r.r.getX() > 330) continue;
+            if (r.t == "Denim Fix") { live[(int) i] = [this] { return patchName.isNotEmpty() ? patchName : juce::String("Not read"); }; continue; }   // the name in the artwork is only an example
             if (r.t.endsWith(" Semi") && ns < 3) { if (auto* p = find(semi[ns++])) live[(int) i] = [p] { return Field::text(p, true) + " Semi"; }; }
             else if (r.t.length() >= 4 && (r.t.startsWith("LP") || r.t.startsWith("BP") || r.t.startsWith("HP")) && r.t.containsAnyOf("0123456789") && nf < 2) { if (auto* p = find(nf++ == 0 ? "cc_68" : "cc_82")) live[(int) i] = [p] { return juce::String(filterType(juce::roundToInt(pget(p))).name); }; }
             else if (r.t.endsWith(" Detune") && nc < 3) { if (auto* p = find(cents[nc++])) live[(int) i] = [p] { return Field::text(p, true) + " Detune"; }; }
@@ -993,6 +998,7 @@ class Editor : public juce::AudioProcessorEditor
 public:
     std::function<void()> openAllParameters;
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;
+    dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;
     std::function<void(int)> onWidth;   // told the window width whenever the user resizes (the plugin keeps it in its saved state)
     explicit Editor(juce::AudioProcessor& p) : AudioProcessorEditor(p), content(p)
     {
@@ -1016,7 +1022,7 @@ public:
         if (border) { border->setBounds(getLocalBounds()); border->toFront(false); }
         if (onWidth && getWidth() > 0) onWidth(getWidth());
     }
-    void showPage(const juce::String& key) { content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
+    void showPage(const juce::String& key) { content.port = port; content.blocksRun = blocksRun; content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
     void restoreWidth(int w) { if (w < 674) return; w = juce::jmin(w, 2696); setSize(w, (int) std::lround(w * (double) kH / kW)); }
 private:
     void cycleZoom()

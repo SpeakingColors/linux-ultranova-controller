@@ -28,7 +28,7 @@ static void testValidate()
     CHECK(p.size() == kPatchSize && validate(p.data(), p.size(), &why));
     CHECK(nameOf(p) == "Denim Fix");
     auto bad = p; bad.pop_back(); CHECK(!validate(bad.data(), bad.size(), &why) && !why.empty());
-    for (size_t i : { size_t(1), size_t(4), size_t(9), size_t(11), size_t(13), size_t(14) }) { bad = p; bad[i] ^= 0x01; CHECK(!validate(bad.data(), bad.size())); }   // each header byte is checked
+    for (size_t i : { size_t(1), size_t(4), size_t(7), size_t(11) }) { bad = p; bad[i] ^= 0x01; CHECK(!validate(bad.data(), bad.size())); }   // the fixed header bytes are checked
     bad = p; bad[kPatchSize - 1] = 0x00; CHECK(!validate(bad.data(), bad.size()));
     bad = p; bad[200] = 0x80; CHECK(!validate(bad.data(), bad.size()));
     bad = p; bad[kSlotByte] = 0x7F; CHECK(validate(bad.data(), bad.size()));      // any slot 0..127 is fine
