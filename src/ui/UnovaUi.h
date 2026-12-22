@@ -774,7 +774,7 @@ public:
 
     void openParams()
     {
-        paramsPage = std::make_unique<ParamsPage>(params, [](float px) { return makeFont(400, false, px); }); paramsPage->onClose = [this] { juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] { if (safe) safe->closeParams(); }); };
+        paramsPage = std::make_unique<ParamsPage>(params, [](float px) { return makeFont(400, false, px); }); const juce::Component::SafePointer<Content> safe(this); paramsPage->onClose = [safe] { juce::MessageManager::callAsync([safe] { if (auto* c = safe.getComponent()) c->closeParams(); }); };
         paramsPage->setBounds(338, 12, 964, 703); addAndMakeVisible(*paramsPage); paramsPage->toFront(false);
     }
     void closeParams() { paramsPage.reset(); }
