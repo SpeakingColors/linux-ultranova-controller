@@ -12,6 +12,7 @@ DefaultGroupName=Studio 87
 OutputDir=..\Output
 OutputBaseFilename={#Name}-Setup
 LicenseFile=..\LICENSE
+SetupIconFile=icon.ico
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

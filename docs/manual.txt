@@ -11,7 +11,7 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 # Honest status
 - The map has 482 entries (CC and NRPN). It was written from the maker's documentation, nothing was invented.
 - None of the 482 controls has been tested on the real device. Every control is marked "not tested on hardware yet" in the list. A range that the documentation does not print is assumed to be 0 to 127 and is marked that way.
-- The Librarian page reads the current sound or a whole bank from the UltraNova and can try a patch in the edit buffer. Grab is confirmed on a real UltraNova; the rest is so far tested against a simulated one. It never writes to a stored slot.
+- The Librarian page reads the current sound or a bank from the UltraNova, plays a patch without storing it, and stores patches and banks. Grab and reading a bank are confirmed on a real UltraNova; storing is so far tested against a simulated one, so store one patch in a slot you do not need first.
 - Incoming messages from the device are consumed by the plugin and never echoed back. At most 16 values are sent per audio block so the device is not flooded.
 
 # Pages and live displays
@@ -26,17 +26,22 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 
 # Librarian
 - Grab: asks the UltraNova for the sound you are playing, moves every control to match and keeps a copy under Grabbed Patches. It only reads.
-- Bank A to Bank D under "On my UltraNova": click one to copy its 128 patches into a new bank under My Patches. It only reads, and makes a good backup.
+- Bank A to Bank D under "On my UltraNova": click one to see the 128 patches in it. Nothing is saved on your computer. Right-click the bank to read it again, save a copy, or import a .syx file into it.
+- Import (button): brings a .syx file in as a new bank, into the open bank, or straight into bank A, B, C or D of the UltraNova.
+- Export (button): saves the selected patch or the whole bank you see as a .syx file. It works for your own banks and for the banks in the synth.
+- To synth (button): stores the selected patch, or the whole open bank, in the UltraNova. You choose the bank, and the slot (0 to 127) for one patch.
+- Storing replaces what is in those slots, so it always asks first, saves the old patches as a file in the Backups folder, and reads every patch back to check it. It stops at the first patch the synth did not keep. On the synth, Protect must be Off (GLOBAL button, page 1); set it to On again afterwards.
+- To undo a store, open the file in Backups and press To synth.
 - Right-click a patch, Try on the UltraNova: plays it from the synth's edit buffer. Nothing is stored; edits you had not saved on the synth are replaced.
 - In the standalone app open Options, Audio/MIDI Settings: tick the UltraNova as MIDI input and choose it as MIDI output. An audio output must be running too, or no MIDI moves. Close the Novation apps first.
-- If something goes wrong, device-log.txt in the library folder holds the last exchange with the synth. It never leaves your computer.
+- If something goes wrong, device-log.txt in the library folder holds the last reading and store-log.txt the last storing. It never leaves your computer.
 - Your patch banks are ordinary .syx files in a library folder (default: Studio 87/UltraNova Controller/library in your user data folder; right-click the tree, Choose library folder, to change it). Every change is saved to the file at once. Undo and Redo (Ctrl+Z, Ctrl+Y) step through the edits of the open bank.
 - Tree on the left: folders and banks. Click a bank to open it; the list shows up to 128 patches with name, category, genre and a favourite star. The search box filters by name, category or genre.
 - Double-click a patch to rename it (16 characters). Right-click a patch: category, genre, favourite, move up or down, remove from the bank, export as .syx. Right-click the tree: new folder, new bank, import a .syx file, rename, move to the trash, export a bank, backup the whole library, restore from a backup, show the folder.
 - Drop .syx files on the list: onto an open bank they are added to it, otherwise each file becomes a new bank in the selected folder. Files that are not UltraNova patch dumps are skipped and the message line says how many.
 - Category, genre and favourites are stored in a small .meta file next to each bank; they follow the patch even if you reorder the bank in another program. The patch bytes themselves are never read or changed except the name and, when a bank is exported, the slot number.
 - Backup copies the library folder to a new folder named UltraNova-library-<date>. Restore never deletes or overwrites: a file that differs is added as "<name> (restored)".
-- Not available yet: Reset (Init) and storing a patch to a slot of the synth.
+- Not available yet: Reset (Init).
 
 # Header and settings
 - The blue display shows the synth's current patch. In the standalone app it is read when the window opens; the dot at the bottom left turns green once the synth has answered. In a DAW press Grab or Send to Librarian, so your project's saved values are never replaced by surprise.

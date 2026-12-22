@@ -1,6 +1,7 @@
 // Device: the synth side of the UltraNova librarian. Pure C++17, no JUCE, tested by tests/test_device.cpp.
-//  - Requests only read. The single thing that is ever sent to the synth besides them is a patch for its edit buffer
-//    (audition): that is temporary memory, a stored slot is never written. There is no code here that can store.
+//  - Reader only reads. forEditBuffer makes a patch for temporary memory (try a sound, nothing stored).
+//  - Writer is the only code that stores. It cannot start writing before the slots it will replace were read and the caller
+//    confirmed they are safe on disk, and it reads every patch back and stops at the first one that did not arrive.
 //  - A reply is checked before use (size, header, data bytes). Anything else is reported, never applied.
 #pragma once
 #include "Library.h"
@@ -31,6 +32,11 @@ inline bool isPatch(const Raw& r)
 inline Raw forFile(Raw r) { if (isPatch(r)) { r[7] = 0x01; r[8] &= 0x7E; r[11] = 0; r[12] = 0; } return r; }
 // The same patch addressed to the edit buffer: type 0, write flag off. Empty when r is not a patch.
 inline Raw forEditBuffer(Raw r) { if (!isPatch(r)) return {}; r[7] = 0x00; r[8] &= 0x7E; r[11] = 0; r[12] = 0; return r; }
+
+// The patch addressed to a stored slot. Only Writer uses this.
+inline Raw forSlot(Raw r, int bank /*0..3*/, int slot) { if (!isPatch(r) || bank < 0 || bank > 3 || slot < 0 || slot > 127) return {}; r[7] = 0x01; r[8] = uint8_t((r[8] & 0x7F) | 0x01); r[11] = uint8_t(bank + 1); r[12] = uint8_t(slot); return r; }
+// How many bytes of name and sound differ (header bytes are the synth's business).
+inline int soundDiff(const Raw& a, const Raw& b) { if (a.size() != lib::kPatchSize || b.size() != a.size()) return 999; int n = 0; for (size_t i = lib::kNameOff; i < lib::kDataEnd; ++i) n += a[i] != b[i]; return n; }
 
 inline int valueOf(const Raw& r, const PatchByte& m)
 {
@@ -69,7 +75,9 @@ public:
     std::vector<Raw> patches; Raw lastRequest, oddReply;
 
     void startCurrent(long long now, Port& p) { begin(false, 0, now, p); }
-    void startBank(int b, long long now, Port& p) { begin(true, b, now, p); }
+    void startBank(int b, long long now, Port& p) { first = 0; count = int(lib::kMaxBank); begin(true, b, now, p); }
+    void startRange(int b, int firstSlot, int n, long long now, Port& p) { first = std::clamp(firstSlot, 0, 127); count = std::clamp(n, 1, 128 - first); begin(true, b, now, p); }
+    int total() const { return wholeBank ? count : 1; }
     void cancel() { state = State::Idle; }
     void tick(long long now, Port& p)
     {
@@ -80,9 +88,9 @@ public:
         {
             if (r == lastRequest) continue;                                          // our own message echoed back
             if (!isPatch(r)) { oddReply = r; continue; }
-            if (wholeBank && r[7] == 1 && (r[12] != index || (r[11] != 0 && r[11] != bank + 1))) { oddReply = r; continue; }   // a late or wrong slot
+            if (wholeBank && r[7] == 1 && (r[12] != first + index || (r[11] != 0 && r[11] != bank + 1))) { oddReply = r; continue; }   // a late or wrong slot
             patches.push_back(forFile(r)); tries = 0;
-            if (!wholeBank || ++index >= int(lib::kMaxBank)) { state = State::Done; return; }
+            if (!wholeBank || ++index >= count) { state = State::Done; return; }
             sent = false; trySend(now, p); return;
         }
         if (now - sentAt < kReplyTimeoutMs) return;
@@ -97,10 +105,52 @@ private:
     }
     void trySend(long long now, Port& p)
     {
-        lastRequest = wholeBank ? requestStored(bank, index) : requestCurrent();
+        lastRequest = wholeBank ? requestStored(bank, first + index) : requestCurrent();
         if (p.sendSysex(lastRequest)) { sent = true; sentAt = now; waitFrom = 0; }
         else { if (waitFrom == 0) waitFrom = now; if (now - waitFrom >= kReplyTimeoutMs) state = State::Failed; }
     }
-    bool sent = false; int tries = 0; long long sentAt = 0, waitFrom = 0;
+    int first = 0, count = 128; bool sent = false; int tries = 0; long long sentAt = 0, waitFrom = 0;
+};
+
+// Stores patches in consecutive slots of one bank: read the old ones, wait for allow(), then write, read back and compare each.
+class Writer
+{
+public:
+    enum class State { Idle, Reading, WaitForBackup, Writing, Done, Failed };
+    State state = State::Idle; int bank = 0, first = 0, written = 0, adjusted = 0; std::vector<Raw> patches, old; Raw oddReply;
+    bool busy() const { return state == State::Reading || state == State::WaitForBackup || state == State::Writing; }
+    void start(int b, int firstSlot, std::vector<Raw> list, long long now, Port& p)
+    {
+        bank = b; first = firstSlot; written = adjusted = 0; old.clear(); oddReply.clear(); patches = std::move(list); state = State::Failed;
+        if (b < 0 || b > 3 || firstSlot < 0 || patches.empty() || firstSlot + int(patches.size()) > 128) return;
+        for (auto& r : patches) if (!isPatch(r)) return;
+        state = State::Reading; reader.startRange(bank, first, int(patches.size()), now, p);
+    }
+    void allow(bool backupIsSafe) { if (state == State::WaitForBackup) { state = backupIsSafe ? State::Writing : State::Failed; phase = 0; tries = 0; } }
+    int read() const { return reader.index; }
+    void tick(long long now, Port& p)
+    {
+        if (state == State::Reading)
+        {
+            reader.tick(now, p);
+            if (reader.state == Reader::State::Failed) { oddReply = reader.oddReply; state = State::Failed; }
+            else if (reader.state == Reader::State::Done) { old = reader.patches; state = State::WaitForBackup; }
+            return;
+        }
+        if (state != State::Writing) return;
+        const int slot = first + written; const auto& want = patches[size_t(written)];
+        if (phase == 0) { if (p.sendSysex(forSlot(want, bank, slot))) { phase = 1; at = now; } else if (at0 == 0) at0 = now; else if (now - at0 > kReplyTimeoutMs) state = State::Failed; return; }
+        at0 = 0;
+        if (phase == 1) { if (now - at >= kSettleMs) { reader.startRange(bank, slot, 1, now, p); phase = 2; } return; }
+        reader.tick(now, p); if (reader.state == Reader::State::Busy) return;
+        const int d = reader.state == Reader::State::Done ? soundDiff(reader.patches.front(), want) : 999;
+        const bool sameName = d < 999 && std::equal(want.begin() + long(lib::kNameOff), want.begin() + long(lib::kNameOff + lib::kNameLen), reader.patches.front().begin() + long(lib::kNameOff));
+        if (d == 0 || (sameName && d <= 8)) { adjusted += d > 0; ++written; phase = 0; tries = 0; if (written >= int(patches.size())) state = State::Done; return; }   // a few corrected bytes are the synth tidying a value
+        if (++tries >= kTries) { if (reader.state == Reader::State::Done) oddReply = reader.patches.front(); state = State::Failed; return; }
+        phase = 0;
+    }
+    static constexpr int kSettleMs = 120;
+private:
+    Reader reader; int phase = 0, tries = 0; long long at = 0, at0 = 0;
 };
 }

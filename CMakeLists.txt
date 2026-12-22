@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraNovaController VERSION 0.6.1 LANGUAGES C CXX)
+project(UltraNovaController VERSION 0.6.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -22,6 +22,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
     juce_add_plugin(UltraNovaController
         COMPANY_NAME "Studio 87"
         PLUGIN_MANUFACTURER_CODE Stu8
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.png"
         PLUGIN_CODE Un01
         FORMATS VST3 Standalone
         PRODUCT_NAME "UltraNova Controller"

@@ -765,7 +765,7 @@ class Content : public juce::Component, private juce::Timer
 {
 public:
     std::function<void()> onZoom, onInfo, onReset100;
-    ParamsHooks params; bool standalone = false, linked = false, started = false; dev::Reader quiet; juce::uint32 refreshAt = 0, pendingAt = 0, noteUntil = 0; int pendingStep = 0; unsigned seq = 0; juce::String note; std::map<int, juce::Justification> align; bool lampOn = false; std::unique_ptr<ParamsPage> paramsPage;
+    SynthBanks synthBanks; ParamsHooks params; bool standalone = false, linked = false, started = false; dev::Reader quiet; juce::uint32 refreshAt = 0, pendingAt = 0, noteUntil = 0; int pendingStep = 0; unsigned seq = 0; juce::String note; std::map<int, juce::Justification> align; bool lampOn = false; std::unique_ptr<ParamsPage> paramsPage;
     juce::String patchName;   // empty until a patch was read from or sent to the synth
     dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;   // the synth side of the Librarian
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;   // where the Librarian keeps its banks (saved with the plugin state)
@@ -797,6 +797,7 @@ public:
     }
     void showPage(juce::String key)   // by value: the name often comes from the page that is replaced here
     {
+        if (libView && libView->storing()) { if (key != "lib") libView->say("Storing in the synth. This page stays open until it is done."); return; }
         closeParams();
         knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); live.clear(); align.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); const auto& ids = knobMap().at(key);
         for (size_t i = 0; i < data->knobs.size(); ++i)
@@ -819,7 +820,7 @@ public:
         const juce::File root = getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot();
         libView = std::make_unique<LibraryView>(data->lib, root, [](float px) { return makeFont(400, false, px); });
         libView->onPatchName = [this](const juce::String& n) { patchName = n; linked = true; }; libView->linkBusy = [this] { return quiet.state == dev::Reader::State::Busy; };
-        libView->port = port; libView->blocksRun = blocksRun;
+        libView->port = port; libView->synth = &synthBanks; libView->blocksRun = blocksRun;
         libView->onRootChanged = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
         libView->setBounds(0, 0, kW, kH); addAndMakeVisible(*libView);
     }
@@ -1027,19 +1028,19 @@ public:
     std::function<void(int)> onWidth;   // told the window width whenever the user resizes (the plugin keeps it in its saved state)
     explicit Editor(juce::AudioProcessor& p) : AudioProcessorEditor(p), content(p)
     {
-        tooltip = std::make_unique<juce::TooltipWindow>(this, 700);
+        setLookAndFeel(&*dlook); tooltip = std::make_unique<juce::TooltipWindow>(this, 700);
         addAndMakeVisible(content);
         content.onZoom = [this] { cycleZoom(); }; content.onReset100 = [this] { setSize(kDefaultW, kH); };
         content.standalone = p.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
-        content.onInfo = [this] { juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "UltraNova Controller",
-            "Free and open source by Studio 87. Controls the Novation UltraNova over MIDI (CC and NRPN from the maker's list). "
-            "Knobs drawn dim have no controller in the maker's list yet. The gear button opens the settings and all controls. Support: ko-fi.com/studio87"); };
+        content.onInfo = [this] { auto* w = new juce::AlertWindow("UltraNova Controller", juce::String("Free and open source by Studio 87. Controls the Novation UltraNova over MIDI (CC and NRPN from the maker's list). "
+            "Knobs drawn dim have no controller in the maker's list yet. The gear button opens the settings and all controls. Support: ko-fi.com/studio87") + "\nVersion " + JucePlugin_VersionString, juce::MessageBoxIconType::NoIcon, this); w->setLookAndFeel(&*dlook); w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey), juce::KeyPress(juce::KeyPress::escapeKey)); w->enterModalState(true, juce::ModalCallbackFunction::create([w, keep = dlook](int) { w->setLookAndFeel(nullptr); }), true); };
         content.getLibraryRoot = [this] { return getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot(); }; content.setLibraryRoot = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
         const char* pg = std::getenv("UNOVA_PAGE"); content.showPage(pg ? pg : "osc");
         constrainer.setFixedAspectRatio((double) kW / kH); constrainer.setSizeLimits(674, 380, 2696, 1520); setConstrainer(&constrainer);
         border = std::make_unique<juce::ResizableBorderComponent>(this, &constrainer); border->setBorderThickness(juce::BorderSize<int>(10)); addAndMakeVisible(*border);
         setResizable(true, false); setSize(kDefaultW, kH);
     }
+    ~Editor() override { setLookAndFeel(nullptr); }
     void paint(juce::Graphics& g) override { g.fillAll(juce::Colour(0xff0B0B0C)); }
     void resized() override
     {
@@ -1056,6 +1057,6 @@ private:
         for (int v : steps) if (v > cur + 1) { next = v; break; }
         const int w = kDefaultW * next / 100; setSize(w, (int) std::lround(w * (double) kH / kW));
     }
-    Content content; juce::ComponentBoundsConstrainer constrainer; std::unique_ptr<juce::ResizableBorderComponent> border; std::unique_ptr<juce::TooltipWindow> tooltip;
+    juce::SharedResourcePointer<DialogLook> dlook; Content content; juce::ComponentBoundsConstrainer constrainer; std::unique_ptr<juce::ResizableBorderComponent> border; std::unique_ptr<juce::TooltipWindow> tooltip;
 };
 }

@@ -17,11 +17,13 @@ static Raw patch(int type, int bank, int prog, unsigned seed)
 }
 struct Sim : dev::Port
 {
-    std::deque<Raw> in; std::vector<Raw> got; Raw applied; bool dead = false, busy = false, echo = false, odd = false; int dropEvery = 0, n = 0;
+    std::deque<Raw> in; std::vector<Raw> got; Raw applied; bool dead = false, busy = false, echo = false, odd = false; int dropEvery = 0, n = 0, stores = 0; bool protect = false, tidy = false; std::map<std::pair<int, int>, Raw> mem;
     bool sendSysex(const Raw& r) override
     {
         if (busy) return false; got.push_back(r); ++n; if (echo) in.push_back(r); if (dead || (dropEvery && n % dropEvery == 0)) return true;
         if (odd) { in.push_back({ 0xF0, 0, 0x20, 0x29, 1, 2, 0xF7 }); return true; }
+        if (r.size() == 526) { if (r[7] == 1 && (r[8] & 1)) { ++stores; if (!protect) { auto k = r; k[8] = 0x12; if (tidy) k[300] ^= 1; mem[{ r[11], r[12] }] = k; } } return true; }
+        if (r[7] == 0x41 && mem.count({ r[11], r[12] })) { in.push_back(mem[{ r[11], r[12] }]); return true; }
         if (r[7] == 0x40) in.push_back(patch(0, 0, 0, 7)); else in.push_back(patch(1, r[11], r[12], 100u + r[12]));
         return true;
     }
@@ -44,7 +46,16 @@ int main(int argc, char** argv)
     { Sim s; s.in.push_back(patch(1, 1, 99, 1)); dev::Reader r; r.startBank(0, 0, s); run(r, s); CHECK(r.state == S::Done && lib::nameOf(r.patches[0]) == "P0"); }   // left-overs are thrown away
     // whatever the synth puts in the control and version bytes, a grabbed patch must survive the trip to a file and back
     for (int v = 0; v < 128; ++v) { auto p = patch(v & 1, 2, 9, unsigned(v)); p[8] = p[9] = p[10] = p[13] = p[14] = uint8_t(v); CHECK(dev::isPatch(p)); auto f = dev::forFile(p); lib::Bank b; b.push_back({ f, {} }); auto bytes = lib::exportSysex(b); auto back = lib::importSysex(bytes.data(), bytes.size()); CHECK(back.patches.size() == 1 && lib::dataKey(back.patches[0]) == lib::dataKey(p)); }
-    // nothing we can send ever carries the store type or the write flag
+    // storing: old patches first, nothing written before allow(), every patch read back
+    using W = dev::Writer::State; auto go = [](dev::Writer& w, Sim& s, bool ok) { long long t = 0; for (int i = 0; i < 40000 && w.busy(); ++i) { t += 15; if (w.state == W::WaitForBackup) { CHECK(s.stores == 0); w.allow(ok); } w.tick(t, s); } };
+    std::vector<Raw> bank; for (int i = 0; i < 128; ++i) bank.push_back(patch(1, 0, i, 9000u + unsigned(i)));
+    { Sim s; dev::Writer w; w.start(3, 0, bank, 0, s); go(w, s, true); CHECK(w.state == W::Done && w.written == 128 && w.old.size() == 128 && w.adjusted == 0); for (int i = 0; i < 128; ++i) CHECK(dev::soundDiff(s.mem[{ 4, i }], bank[size_t(i)]) == 0 && lib::nameOf(w.old[size_t(i)]) == "P" + std::to_string(i)); CHECK(s.mem.size() == 128); }
+    { Sim s; dev::Writer w; w.start(3, 0, bank, 0, s); go(w, s, false); CHECK(w.state == W::Failed && s.stores == 0); }                       // no backup, no writing
+    { Sim s; s.protect = true; dev::Writer w; w.start(1, 7, { bank[0], bank[1] }, 0, s); go(w, s, true); CHECK(w.state == W::Failed && w.written == 0 && s.stores == dev::kTries && !w.oddReply.empty()); }   // memory protect on: stops at the first patch
+    { Sim s; s.dropEvery = 7; dev::Writer w; w.start(0, 100, { bank.begin(), bank.begin() + 20 }, 0, s); go(w, s, true); CHECK(w.state == W::Done && s.mem.count({ 1, 119 }) && !s.mem.count({ 1, 99 }) && !s.mem.count({ 1, 120 })); }
+    { Sim s; s.tidy = true; dev::Writer w; w.start(0, 0, { bank[5] }, 0, s); go(w, s, true); CHECK(w.state == W::Done && w.adjusted == 1); }
+    { Sim s; dev::Writer w; w.start(0, 100, bank, 0, s); CHECK(w.state == W::Failed); w.start(4, 0, { bank[0] }, 0, s); CHECK(w.state == W::Failed); w.start(0, 0, { Raw(526, 0) }, 0, s); CHECK(w.state == W::Failed); CHECK(s.got.empty()); }
+    // the edit buffer and file versions never carry the store type or the write flag
     { auto p = patch(1, 3, 40, 3); p[8] = 1; auto e = dev::forEditBuffer(p); CHECK(e.size() == 526 && e[7] == 0 && (e[8] & 1) == 0 && e[11] == 0 && e[12] == 0); auto f = dev::forFile(p); CHECK((f[8] & 1) == 0 && f[12] == 0); CHECK(lib::dataKey(e) == lib::dataKey(p) && lib::dataKey(f) == lib::dataKey(p)); CHECK(dev::forEditBuffer(Raw(526, 0)).empty()); }
     { auto p = patch(0, 0, 0, 2); p[100] = 0x80; CHECK(!dev::isPatch(p)); p = patch(0, 0, 0, 2); p.pop_back(); CHECK(!dev::isPatch(p)); p = patch(2, 0, 0, 2); CHECK(!dev::isPatch(p)); }
     // the byte map: every id exists in the parameter map, no two entries overlap, values are read back
