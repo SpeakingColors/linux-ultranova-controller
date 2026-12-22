@@ -33,6 +33,7 @@ static void testValidate()
     bad = p; bad[200] = 0x80; CHECK(!validate(bad.data(), bad.size()));
     bad = p; bad[kSlotByte] = 0x7F; CHECK(validate(bad.data(), bad.size()));      // any slot 0..127 is fine
     bad = p; bad.insert(bad.end() - 1, 0x00); CHECK(!validate(bad.data(), bad.size()));      // one byte too long
+    for (uint8_t v : { 0x02, 0x10, 0x40, 0x7E }) { bad = p; bad[8] = v; bad[9] = 1; bad[13] = 3; CHECK(validate(bad.data(), bad.size())); }   // control bits of a real synth
     CHECK(!validate(nullptr, 0));
 }
 

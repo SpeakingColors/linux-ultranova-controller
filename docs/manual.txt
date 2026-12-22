@@ -1,5 +1,5 @@
 # Intro
-UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the Novation UltraNova, so you can control the synth from your DAW, automate it, and see its settings change in the plugin. It is an early build: the window is the full design with live pages, and some controls (the Animate page, the slot editor at the top left of the Modulation page) are still pictures. The Librarian page can read sounds from the synth, but this part is new and not yet tested on a real UltraNova.
+UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the Novation UltraNova, so you can control the synth from your DAW, automate it, and see its settings change in the plugin. It is an early build: the window is the full design with live pages, and some controls (the Animate page, the slot editor at the top left of the Modulation page) are still pictures. The Librarian page can read sounds from the synth, and Grab is confirmed on a real UltraNova.
 
 # Quick start
 - On the Novation UltraNova, turn on MIDI CC receive and transmit (and NRPN where the device has the option).
@@ -11,7 +11,7 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 # Honest status
 - The map has 482 entries (CC and NRPN). It was written from the maker's documentation, nothing was invented.
 - None of the 482 controls has been tested on the real device. Every control is marked "not tested on hardware yet" in the list. A range that the documentation does not print is assumed to be 0 to 127 and is marked that way.
-- The Librarian page reads the current sound or a whole bank from the UltraNova and can try a patch in the edit buffer. This was only tested against a simulated synth. It never writes to a stored slot.
+- The Librarian page reads the current sound or a whole bank from the UltraNova and can try a patch in the edit buffer. Grab is confirmed on a real UltraNova; the rest is so far tested against a simulated one. It never writes to a stored slot.
 - Incoming messages from the device are consumed by the plugin and never echoed back. At most 16 values are sent per audio block so the device is not flooded.
 
 # Pages and live displays
@@ -37,6 +37,12 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - Category, genre and favourites are stored in a small .meta file next to each bank; they follow the patch even if you reorder the bank in another program. The patch bytes themselves are never read or changed except the name and, when a bank is exported, the slot number.
 - Backup copies the library folder to a new folder named UltraNova-library-<date>. Restore never deletes or overwrites: a file that differs is added as "<name> (restored)".
 - Not available yet: Reset (Init) and storing a patch to a slot of the synth.
+
+# Header and settings
+- The blue display shows the synth's current patch. In the standalone app it is read when the window opens; the dot at the bottom left turns green once the synth has answered. In a DAW press Grab or Send to Librarian, so your project's saved values are never replaced by surprise.
+- Patch Up and Patch Down step through the patches of the bank the synth is on. When you change the patch on the synth, the window follows.
+- Send to Librarian grabs the current sound; Launch Librarian opens the Librarian page. Last Parameter shows the control that moved last, on the synth or on the screen.
+- Gear button: MIDI channels, Send all, and every control in pages with search and groups.
 
 # Window
 - Resize by dragging any edge or corner; the shape stays the same, and the window opens at the size you left it. Hover a control for its address (CC or NRPN number).

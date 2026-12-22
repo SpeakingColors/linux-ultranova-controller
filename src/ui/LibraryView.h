@@ -34,6 +34,7 @@ class LibraryView : public juce::Component, public juce::TooltipClient, public j
 public:
     using Rect = juce::Rectangle<float>;
     dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;
+    std::function<bool()> linkBusy; bool busy() const { return reader.state == dev::Reader::State::Busy; } void grabNow() { startRead(false, 0); }
     std::function<void(const juce::String&)> onPatchName;   // the sound the synth is playing now, for the display
     std::function<void(const juce::File&)> onRootChanged;   // the plugin keeps the chosen folder in its saved state
 
@@ -317,6 +318,7 @@ private:
     {
         if (port == nullptr) return;
         if (reader.state == dev::Reader::State::Busy) { status("Still reading from the UltraNova..."); return; }
+        if (linkBusy && linkBusy()) { juce::Timer::callAfterDelay(200, [safe = juce::Component::SafePointer<LibraryView>(this), whole, bank] { if (safe) safe->startRead(whole, bank); }); return; }
         blocksAtStart = blocksRun ? blocksRun() : 0;
         if (whole) reader.startBank(bank, nowMs(), *port); else reader.startCurrent(nowMs(), *port);
         status(whole ? "Reading bank " + juce::String::charToString((juce::juce_wchar) ('A' + bank)) + " from the UltraNova..." : juce::String("Asking the UltraNova for its current sound...")); startTimer(15);
@@ -345,7 +347,7 @@ private:
             port->applyPatch(reader.patches.front()); if (onPatchName) onPatchName(jstr(lib::nameOf(reader.patches.front()))); const auto dir = root / "Grabbed Patches"; lib::fs::create_directories(dir, ec); file = dir / "Grabbed.syx";
             for (int i = 2; ; ++i) { auto l = lib::readBank(file); if (!l.ok) break; if (l.bank.size() < lib::kMaxBank && l.info.rejected == 0) { l.bank.push_back(b.front()); b = l.bank; break; } file = dir / ("Grabbed " + std::to_string(i) + ".syx"); }
         }
-        const bool ok = lib::writeBank(file, b); search.setText({}, false); reload(); if (ok) selectByPath(file);
+        const bool ok = lib::writeBank(file, b) && lib::readBank(file).bank.size() == b.size(); search.setText({}, false); reload(); if (ok) selectByPath(file);
         if (!reader.wholeBank && !view.empty()) { selRow = (int) view.size() - 1; rowTop = juce::jmax(0, selRow - tableRows() + 1); }
         const auto name = jstr(lib::nameOf(reader.patches.back()));
         if (!ok) status("Read from the synth, but the file could not be written. Is the library folder writable?");

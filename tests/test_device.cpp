@@ -42,6 +42,8 @@ int main(int argc, char** argv)
     { Sim s; s.busy = true; dev::Reader r; r.startCurrent(10, s); auto t = run(r, s, 10); CHECK(r.state == S::Failed && t < 2500 && s.got.empty()); }
     { Sim s; s.odd = true; dev::Reader r; r.startCurrent(0, s); run(r, s); CHECK(r.state == S::Failed && r.oddReply.size() == 7 && r.patches.empty()); }
     { Sim s; s.in.push_back(patch(1, 1, 99, 1)); dev::Reader r; r.startBank(0, 0, s); run(r, s); CHECK(r.state == S::Done && lib::nameOf(r.patches[0]) == "P0"); }   // left-overs are thrown away
+    // whatever the synth puts in the control and version bytes, a grabbed patch must survive the trip to a file and back
+    for (int v = 0; v < 128; ++v) { auto p = patch(v & 1, 2, 9, unsigned(v)); p[8] = p[9] = p[10] = p[13] = p[14] = uint8_t(v); CHECK(dev::isPatch(p)); auto f = dev::forFile(p); lib::Bank b; b.push_back({ f, {} }); auto bytes = lib::exportSysex(b); auto back = lib::importSysex(bytes.data(), bytes.size()); CHECK(back.patches.size() == 1 && lib::dataKey(back.patches[0]) == lib::dataKey(p)); }
     // nothing we can send ever carries the store type or the write flag
     { auto p = patch(1, 3, 40, 3); p[8] = 1; auto e = dev::forEditBuffer(p); CHECK(e.size() == 526 && e[7] == 0 && (e[8] & 1) == 0 && e[11] == 0 && e[12] == 0); auto f = dev::forFile(p); CHECK((f[8] & 1) == 0 && f[12] == 0); CHECK(lib::dataKey(e) == lib::dataKey(p) && lib::dataKey(f) == lib::dataKey(p)); CHECK(dev::forEditBuffer(Raw(526, 0)).empty()); }
     { auto p = patch(0, 0, 0, 2); p[100] = 0x80; CHECK(!dev::isPatch(p)); p = patch(0, 0, 0, 2); p.pop_back(); CHECK(!dev::isPatch(p)); p = patch(2, 0, 0, 2); CHECK(!dev::isPatch(p)); }

@@ -207,7 +207,9 @@ Not from Novation's document: this was checked on a real bank file (67,328 bytes
 - The library never changes the patch data bytes; it only edits the name and renumbers byte 12 when a bank is exported. `src/PatchMap.h` says which byte holds which control (418 controls), checked on the same bank file for values in range.
 - Bytes 9, 10, 13 and 14 are the same in that file but may depend on the synth's version, so they are not checked.
 
-## Talking to the synth (UNTESTED on a real UltraNova)
+## Talking to the synth
+
+The request for the current sound is confirmed on a real UltraNova (2026-12-22). A real synth sets bits in byte 8, which the bank file has as 0. The rest is not confirmed yet.
 
 - Read the current sound: `F0 00 20 29 03 01 7F 40 21 00 00 00 00 F7`. Read a stored patch: `F0 00 20 29 03 01 7F 41 21 00 00 bb pp F7` (bank 1 to 4, patch 0 to 127). The expected answer is a patch dump; byte 7 is 00 for the edit buffer and 01 for a stored patch.
 - Try a patch: the same dump with byte 7 = 00 and bank and patch 0 goes to the edit buffer (temporary memory).

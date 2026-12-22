@@ -50,6 +50,13 @@ struct Port
     virtual bool sendSysex(const Raw&) = 0;      // false when the previous message is still waiting to go out
     virtual bool popSysex(Raw&) = 0;             // next Novation message that arrived, oldest first
     virtual void applyPatch(const Raw&) = 0;     // moves the plugin's controls, sends nothing
+    // Which patch slot the synth is on. -1 until it told us (program change) or we chose one.
+    virtual int program() { return -1; }
+    virtual unsigned programSeq() { return 0; }  // counts program changes heard from the synth
+    virtual void selectProgram(int) {}           // program change in the bank the synth is on
+    virtual void queryProgram() {}               // asks the synth to announce its patch
+    virtual unsigned heard() { return 0; }       // counts MIDI messages from the synth
+    virtual std::pair<std::string, int> lastMoved() { return { {}, 0 }; }   // name and value of the last control that moved
 };
 
 // Asks for the current patch or for the 128 patches of one bank, one at a time: the next request leaves only after the answer

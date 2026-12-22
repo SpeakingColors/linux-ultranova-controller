@@ -13,6 +13,8 @@
 #include "BinaryData.h"
 #include <catui/CatLookAndFeel.h>
 #include "LibraryView.h"
+#include "ParamsPage.h"
+#include "catui/CatLookAndFeel.h"
 
 namespace unova
 {
@@ -762,16 +764,41 @@ private:
 class Content : public juce::Component, private juce::Timer
 {
 public:
-    std::function<void()> onZoom, onInfo, onAll, onReset100;
+    std::function<void()> onZoom, onInfo, onReset100;
+    ParamsHooks params; bool standalone = false, linked = false, started = false; dev::Reader quiet; juce::uint32 refreshAt = 0, pendingAt = 0, noteUntil = 0; int pendingStep = 0; unsigned seq = 0; juce::String note; std::map<int, juce::Justification> align; bool lampOn = false; std::unique_ptr<ParamsPage> paramsPage;
     juce::String patchName;   // empty until a patch was read from or sent to the synth
     dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;   // the synth side of the Librarian
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;   // where the Librarian keeps its banks (saved with the plugin state)
     Content(juce::AudioProcessor& p) : proc(p) { setSize(kW, kH); setOpaque(true); startTimerHz(20); }
     ~Content() override { stopTimer(); knobs.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); }
 
-    void showPage(const juce::String& key)
+    void openParams()
     {
-        knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); live.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); const auto& ids = knobMap().at(key);
+        paramsPage = std::make_unique<ParamsPage>(params, [](float px) { return makeFont(400, false, px); }); paramsPage->onClose = [this] { juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] { if (safe) safe->closeParams(); }); };
+        paramsPage->setBounds(338, 12, 964, 703); addAndMakeVisible(*paramsPage); paramsPage->toFront(false);
+    }
+    void closeParams() { paramsPage.reset(); }
+    // ----- following the synth: its patch name and all controls -----
+    void step(int d)
+    {
+        if (port == nullptr) return; const auto now = juce::Time::getMillisecondCounter();
+        if (port->program() < 0) { port->queryProgram(); pendingStep = d; pendingAt = now; return; }   // ask where the synth is first
+        port->selectProgram((port->program() + d + 128) % 128); refreshAt = now + 300;
+    }
+    void follow()
+    {
+        if (port == nullptr) return; const auto now = juce::Time::getMillisecondCounter(); const auto ms = (long long) juce::Time::getMillisecondCounterHiRes(); using S = dev::Reader::State;
+        if (!started) { started = true; seq = port->programSeq(); if (standalone) refreshAt = now + 500; }   // the app shows the synth's sound at once; in a DAW the project's saved values stay
+        if (pendingStep != 0) { if (port->program() >= 0) { const int d = pendingStep; pendingStep = 0; step(d); } else if (now - pendingAt > 1500) { pendingStep = 0; note = "No answer"; noteUntil = now + 2500; } }
+        if (port->programSeq() != seq) { seq = port->programSeq(); refreshAt = now + 300; }
+        const bool libBusy = libView && libView->busy();
+        if (quiet.state == S::Busy) { quiet.tick(ms, *port); if (quiet.state == S::Done) { port->applyPatch(quiet.patches.front()); patchName = jstr(lib::nameOf(quiet.patches.front())); linked = true; } else if (quiet.state == S::Failed && standalone && !linked) refreshAt = now + 3000; }
+        else if (refreshAt != 0 && now >= refreshAt && !libBusy) { refreshAt = 0; quiet.startCurrent(ms, *port); }
+    }
+    void showPage(juce::String key)   // by value: the name often comes from the page that is replaced here
+    {
+        closeParams();
+        knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); live.clear(); align.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); const auto& ids = knobMap().at(key);
         for (size_t i = 0; i < data->knobs.size(); ++i)
         {
             juce::RangedAudioParameter* prm = nullptr;
@@ -791,7 +818,7 @@ public:
     {
         const juce::File root = getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot();
         libView = std::make_unique<LibraryView>(data->lib, root, [](float px) { return makeFont(400, false, px); });
-        libView->onPatchName = [this](const juce::String& n) { patchName = n; };
+        libView->onPatchName = [this](const juce::String& n) { patchName = n; linked = true; }; libView->linkBusy = [this] { return quiet.state == dev::Reader::State::Busy; };
         libView->port = port; libView->blocksRun = blocksRun;
         libView->onRootChanged = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
         libView->setBounds(0, 0, kW, kH); addAndMakeVisible(*libView);
@@ -806,8 +833,11 @@ public:
         static const char* semi[3] = { "cc_26", "cc_37", "cc_48" }; static const char* cents[3] = { "cc_27", "cc_39", "cc_49" }; int ns = 0, nc = 0, nf = 0;
         for (size_t i = 0; i < data->runs.size(); ++i)
         {
-            const auto& r = data->runs[i]; if (r.r.getX() > 330) continue;
-            if (r.t == "Denim Fix") { live[(int) i] = [this] { return patchName.isNotEmpty() ? patchName : juce::String("Not read"); }; continue; }   // the name in the artwork is only an example
+            auto& r = data->runs[i]; if (r.r.getX() > 330) continue;
+            if (r.t == "Denim Fix") { r.r = r.r.withWidth(256); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { return note.isNotEmpty() && juce::Time::getMillisecondCounter() < noteUntil ? note : patchName.isNotEmpty() ? patchName : juce::String("Not read"); }; continue; }   // the name in the artwork is only an example
+            if (r.t == "Touch 8") { r.r = r.r.withWidth(200); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; const auto n = jstr(m.first); return n.isEmpty() ? juce::String("-") : n.length() > 20 ? n.substring(0, 19) + "." : n; }; continue; }
+            if (r.t == "Off" && r.r.getY() < 200) { r.r = r.r.withLeft(258); align.insert_or_assign((int) i, juce::Justification::centredRight); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; return m.first.empty() ? juce::String("-") : juce::String(m.second); }; continue; }
+            if (r.t.startsWith("USB")) { r.r = r.r.withWidth(150).translated(4, 0); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { return linked ? juce::String("Synth connected") : port != nullptr && port->heard() > 0 ? juce::String("MIDI received") : juce::String("Synth not heard yet"); }; continue; }
             if (r.t.endsWith(" Semi") && ns < 3) { if (auto* p = find(semi[ns++])) live[(int) i] = [p] { return Field::text(p, true) + " Semi"; }; }
             else if (r.t.length() >= 4 && (r.t.startsWith("LP") || r.t.startsWith("BP") || r.t.startsWith("HP")) && r.t.containsAnyOf("0123456789") && nf < 2) { if (auto* p = find(nf++ == 0 ? "cc_68" : "cc_82")) live[(int) i] = [p] { return juce::String(filterType(juce::roundToInt(pget(p))).name); }; }
             else if (r.t.endsWith(" Detune") && nc < 3) { if (auto* p = find(cents[nc++])) live[(int) i] = [p] { return Field::text(p, true) + " Detune"; }; }
@@ -929,6 +959,7 @@ public:
     }
     void timerCallback() override
     {
+        follow(); if (linked != lampOn) { lampOn = linked; repaint(30, 728, 30, 30); }
         for (auto& f : fields) f->refresh(); for (auto& f : faders) f->refresh(); for (auto& b : bars) b->refresh(); if (envGraph) envGraph->refresh(); for (auto& f : filterDials) f->refresh(); for (auto& d : dropdowns) d->refresh(); for (auto& l : lfoViews) l->refresh(); if (routeView) routeView->refresh(); if (matrixView) matrixView->refresh(); if (fxView) fxView->refresh(); for (auto& b : bitSwitches) b->refresh();
         if (data) { auto sg = iconSignature(); if (sg != iconSig) { iconSig = sg; repaint(0, 0, 340, kH); } }
         for (auto& [i, fn] : live) { auto t = fn(); if (shown[i] != t) { shown[i] = t; repaint(data->runs[(size_t) i].r.expanded(8, 4).toNearestInt()); } }
@@ -949,34 +980,28 @@ public:
         if (data) for (size_t ri = 0; ri < data->runs.size(); ++ri)
         {
             auto& r = data->runs[ri]; if (skip.count((int) ri) || r.t.startsWith("14 types:")) continue; auto lv = live.find((int) ri); const juce::String txt = lv != live.end() ? lv->second() : r.t;
-            g.setColour(r.col); g.setFont(r.font);
+            const bool lamp = r.t == juce::String::fromUTF8("\xe2\x97\x8f") && r.r.getY() > 700;   // the status dot: green once the synth answered
+            g.setColour(lamp && !linked ? juce::Colour(0xff6C7385) : r.col); g.setFont(r.font);
             if (lv != live.end()) { const float w = textWidth(r.font, txt), mw = r.r.getWidth() + 6.0f; if (w > mw) g.setFont(r.font.withHeight(r.font.getHeight() * mw / w)); }
             if (r.rot % 180 != 0) { const auto c = r.r.getCentre(); g.saveState(); g.addTransform(juce::AffineTransform::rotation(juce::degreesToRadians((float) r.rot), c.x, c.y));
                 g.drawText(txt, juce::Rectangle<float>(r.r.getHeight(), r.r.getWidth()).withCentre(c), juce::Justification::centred, false); g.restoreState(); }
+            else if (auto al = align.find((int) ri); al != align.end()) g.drawText(txt, r.r.expanded(0, 3), al->second, false);
             else g.drawText(txt, r.r.expanded(10, 0), juce::Justification::centred, false);
         }
         if (data) paintIcons(g);
-        paintWood(g, { 0, 0, kCheek, kH }, true); paintWood(g, { kW - kCheek, 0, kCheek, kH }, false);   // the PurrOne wood, drawn over the cheeks baked into the artwork
-    }
-    // The wood of the PurrOne mockup: fine vertical grain, dark at both edges and lit in the middle like a rounded cheek.
-    // The 35 colours are measured from the approved PurrOne mockup (left cheek, outer edge first).
-    static void paintWood(juce::Graphics& g, juce::Rectangle<int> r, bool left)
-    {
-        static const uint32_t col[35] = { 0x2A1B0F, 0x372414, 0x3D2616, 0x3C2615, 0x462D19, 0x4B2F1C, 0x4F331D, 0x452E1A, 0x563720, 0x593A21, 0x5D3D23, 0x52361F, 0x674428, 0x6A4629, 0x634126, 0x6B4629, 0x674428, 0x664127, 0x533520, 0x5D3D22, 0x5A3A21, 0x563820, 0x462D1A, 0x51341E, 0x462C19, 0x422A18, 0x442B18, 0x3F2716, 0x392414, 0x2B1B10, 0x2C1C0F, 0x28190E, 0x24160C, 0x1B1109, 0x1D120A };
-        for (int i = 0; i < r.getWidth(); ++i)
-        {
-            const int k = juce::jlimit(0, 34, i * 35 / juce::jmax(1, r.getWidth()));
-            g.setColour(juce::Colour(0xff000000u | col[left ? k : 34 - k])); g.fillRect(r.getX() + i, r.getY(), 1, r.getHeight());
-        }
+        catui::drawWoodCheeks(g, { 0, 0, kW, kH }, kCheek);   // the suite's walnut, always taken from cat-ui
     }
     void mouseDown(const juce::MouseEvent& e) override
     {
         if (picker) { closePicker(); return; }
-        if (!data) return; const auto p = e.position;
+        if (!data) return; const auto p = e.position; if (paramsPage && p.x > 330) return;
         for (auto& n : data->nav) if (n.rect.contains(p) && n.page.isNotEmpty()) { showPage(n.page); return; }
+        if (juce::Rectangle<float>(40, 122, 90, 24).contains(p)) { showPage("lib"); if (libView) libView->grabNow(); return; }        // Send to Librarian
+        if (juce::Rectangle<float>(230, 122, 90, 24).contains(p)) { showPage("lib"); return; }                                         // Launch Librarian
         for (auto& b : data->buttons) if (b.rect.contains(p))
         {
-            if (b.label == "Settings") { if (onAll) onAll(); }
+            if (b.label == "Settings") { if (paramsPage) closeParams(); else openParams(); }
+            else if (b.text.contains("Patch Up")) step(1); else if (b.text.contains("Patch Down")) step(-1);
             else if (b.label.isNotEmpty()) { if (onInfo) onInfo(); }
             else if (b.text.contains("100")) { if (onZoom) onZoom(); }
             return;
@@ -985,7 +1010,7 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& e) override { if (e.position.x < 34 || e.position.x > kW - 34) if (onReset100) onReset100(); }
     void mouseMove(const juce::MouseEvent& e) override
     {
-        bool hand = false; if (data) { for (auto& n : data->nav) hand |= n.rect.contains(e.position); for (auto& b : data->buttons) hand |= b.rect.contains(e.position); }
+        bool hand = false; if (data) { for (auto& n : data->nav) hand |= n.rect.contains(e.position); for (auto& b : data->buttons) hand |= b.rect.contains(e.position); hand |= juce::Rectangle<float>(40, 122, 90, 24).contains(e.position) || juce::Rectangle<float>(230, 122, 90, 24).contains(e.position); }
         setMouseCursor(hand ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
 private:
@@ -996,7 +1021,7 @@ private:
 class Editor : public juce::AudioProcessorEditor
 {
 public:
-    std::function<void()> openAllParameters;
+    ParamsHooks params;
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;
     dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;
     std::function<void(int)> onWidth;   // told the window width whenever the user resizes (the plugin keeps it in its saved state)
@@ -1005,10 +1030,10 @@ public:
         tooltip = std::make_unique<juce::TooltipWindow>(this, 700);
         addAndMakeVisible(content);
         content.onZoom = [this] { cycleZoom(); }; content.onReset100 = [this] { setSize(kDefaultW, kH); };
-        content.onAll = [this] { if (openAllParameters) openAllParameters(); };
+        content.standalone = p.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
         content.onInfo = [this] { juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "UltraNova Controller",
             "Free and open source by Studio 87. Controls the Novation UltraNova over MIDI (CC and NRPN from the maker's list). "
-            "Knobs drawn dim have no controller in the maker's list yet. The gear button opens the list of all parameters. Support: ko-fi.com/studio87"); };
+            "Knobs drawn dim have no controller in the maker's list yet. The gear button opens the settings and all controls. Support: ko-fi.com/studio87"); };
         content.getLibraryRoot = [this] { return getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot(); }; content.setLibraryRoot = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
         const char* pg = std::getenv("UNOVA_PAGE"); content.showPage(pg ? pg : "osc");
         constrainer.setFixedAspectRatio((double) kW / kH); constrainer.setSizeLimits(674, 380, 2696, 1520); setConstrainer(&constrainer);
@@ -1022,7 +1047,7 @@ public:
         if (border) { border->setBounds(getLocalBounds()); border->toFront(false); }
         if (onWidth && getWidth() > 0) onWidth(getWidth());
     }
-    void showPage(const juce::String& key) { content.port = port; content.blocksRun = blocksRun; content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
+    void showPage(const juce::String& key) { content.params = params; content.port = port; content.blocksRun = blocksRun; content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
     void restoreWidth(int w) { if (w < 674) return; w = juce::jmin(w, 2696); setSize(w, (int) std::lround(w * (double) kH / kW)); }
 private:
     void cycleZoom()

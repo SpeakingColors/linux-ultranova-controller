@@ -7,8 +7,6 @@
 #include "MidiCore.h"
 #include "Device.h"
 #include "ui/UnovaUi.h"
-#include "catui/CatFrame.h"
-#include "catui/RenderGate.h"
 
 namespace
 {
@@ -70,9 +68,16 @@ public:
     // Shows a patch on the controls. Nothing is sent: the synth already has this sound.
     void applyPatch(const dev::Raw& r) override
     {
+        applying = true;   // these moves are not "the last control you touched"
         dev::forEachValue(r, [this](const char* id, int v)
         { for (size_t i = 0; i < slots.size(); ++i) if (mapRes.params[size_t(slots[i].map)].id == id) { const auto rg = slots[i].param->getRange(); incoming[i] = juce::jlimit(rg.getStart(), rg.getEnd(), v); break; } });
     }
+    int program() override { return prog.load(); }
+    unsigned programSeq() override { return progSeq.load(); }
+    void selectProgram(int n) override { n &= 127; prog = n; progOut = n; }
+    void queryProgram() override { askProgram = true; }
+    unsigned heard() override { return heardCount.load(); }
+    std::pair<std::string, int> lastMoved() override { const int i = lastTouched; return i < 0 ? std::pair<std::string, int>{ {}, 0 } : std::pair<std::string, int>{ mapRes.params[size_t(slots[size_t(i)].map)].name, slots[size_t(i)].param->get() }; }
     juce::uint32 blocksRun() const { return blocks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
 
     void prepareToPlay(double, int) override { decoder.reset(); }
@@ -88,18 +93,23 @@ public:
         juce::MidiBuffer passthru; const bool standalone = wrapperType == wrapperType_Standalone;
         for (const auto meta : midi)
         {
+            if (meta.numBytes > 0 && meta.data[0] < 0xF8) heardCount.fetch_add(1);   // clock and active sensing do not count
             // Novation SysEx is for the librarian and never passes on: a dump sent straight back could be taken as a write
             if (dev::isNovation(meta.data, size_t(meta.numBytes))) { storeSysex(meta.data, meta.numBytes); continue; }
-            const auto msg = meta.getMessage();
+            const auto msg = meta.getMessage(); bool eaten = false;
             if (msg.isController() && ctl::channelAccepted(inChannelParam->get(), msg.getChannel(), sendCh))
             {
+                eaten = true;
                 if (auto e = decoder.feedCC(msg.getControllerNumber(), msg.getControllerValue()))
                     for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; break; }
             }
-            else if (!standalone) passthru.addEvent(msg, meta.samplePosition);   // in the standalone app this would echo the synth's own notes back to it
+            if (msg.isProgramChange() && ctl::channelAccepted(inChannelParam->get(), msg.getChannel(), sendCh)) { prog = msg.getProgramChangeNumber(); progSeq.fetch_add(1); }
+            if (!eaten && !standalone) passthru.addEvent(msg, meta.samplePosition);   // in the standalone app this would echo the synth's own notes back to it
         }
         midi.swapWith(passthru);
         if (const int len = sysexOutLen.load(std::memory_order_acquire); len > 0) { midi.addEvent(sysexOut.data(), len, 0); sysexOutLen.store(0, std::memory_order_release); }
+        if (const int n = progOut.exchange(-1); n >= 0) midi.addEvent(juce::MidiMessage::programChange(channelParam->get(), n), 0);
+        if (askProgram.exchange(false)) for (const auto& q : ctl::nrpn(channelParam->get(), 63, 0, 1)) midi.addEvent(juce::MidiMessage(q.status, q.d1, q.d2), 0);
         // 2. outgoing: changed parameters, a few per block
         outbox.setChannel(channelParam->get());
         for (size_t i = 0; i < slots.size(); ++i) { const int v = pending[i].exchange(-1); if (v >= 0) outbox.set(size_t(slots[i].map), v); }
@@ -158,6 +168,7 @@ private:
     }
     juce::AbstractFifo sysexFifo { 65536 }; std::vector<juce::uint8> sysexIn = std::vector<juce::uint8>(65536);
     std::array<juce::uint8, 1024> sysexOut {}; std::atomic<int> sysexOutLen { 0 }; std::atomic<juce::uint32> blocks { 0 };
+    std::atomic<int> prog { -1 }, progOut { -1 }; std::atomic<unsigned> progSeq { 0 }, heardCount { 0 }; std::atomic<bool> askProgram { false }; int lastTouched = -1; bool applying = false;
     static bool readInt(const juce::XmlElement& x, const juce::String& name, int lo, int hi, int& out)
     {
         return x.hasAttribute(name) && ctl::stateInt(x.getStringAttribute(name).trim().toStdString(), lo, hi, out);
@@ -177,13 +188,14 @@ private:
         for (size_t i = 0; i < slots.size(); ++i)
         {
             const int v = incoming[i].exchange(-1); if (v < 0 || slots[i].param->get() == v) continue;
-            lastRecv[i] = v; *slots[i].param = v;
+            lastRecv[i] = v; *slots[i].param = v; if (!applying) lastTouched = int(i);
         }
+        const bool wasApplying = applying; applying = false;
         // host or UI to device
         for (size_t i = 0; i < slots.size(); ++i)
         {
             const int v = slots[i].param->get(); if (v == lastSeen[i]) continue;
-            lastSeen[i] = v;
+            lastSeen[i] = v; if (!wasApplying) lastTouched = int(i);
             if (lastRecv[i].load() == v) lastRecv[i] = -1; else pending[i] = v;
         }
     }
@@ -195,94 +207,26 @@ private:
 };
 
 // ----- editor -----
-class ParamRow : public juce::Component
-{
-public:
-    ParamRow(juce::AudioParameterInt& p, const juce::String& info) : label(p.getName(100)), tip(info)
-    {
-        addAndMakeVisible(label); addAndMakeVisible(slider);
-        slider.setSliderStyle(juce::Slider::LinearHorizontal); slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
-        attach = std::make_unique<juce::SliderParameterAttachment>(p, slider);
-        setTooltip(info);
-    }
-    void resized() override { auto r = getLocalBounds().reduced(4, 2); label.setBounds(r.removeFromLeft(r.getWidth() * 2 / 5)); slider.setBounds(r); }
-    juce::Label label; juce::Slider slider; juce::String tip;
-    void setTooltip(const juce::String& t) { label.setTooltip(t); }
-    std::unique_ptr<juce::SliderParameterAttachment> attach;
-};
-
-class CtlEditor : public juce::AudioProcessorEditor, private juce::ListBoxModel
-{
-public:
-    explicit CtlEditor(CtlProcessor& p) : AudioProcessorEditor(p), proc(p), frame("UltraNova Controller", 760, 560)
-    {
-        addAndMakeVisible(frame); auto& c = frame.content();
-        std::set<juce::String> groups; for (auto& s : proc.slots) groups.insert(juce::String(proc.mapRes.params[size_t(s.map)].group));
-        group.addItem("All groups", 1); int id = 2; for (auto& g : groups) group.addItem(g, id++);
-        group.setSelectedId(1, juce::dontSendNotification); group.onChange = [this] { rebuild(); };
-        filter.setTextToShowWhenEmpty("search", juce::Colours::grey); filter.onTextChange = [this] { rebuild(); };
-        sendAll.setButtonText("Send all"); sendAll.setTooltip("Sends the plugin's value of every patch parameter to the device now, replacing the sound being edited. Global / audio setup values are not sent."); sendAll.onClick = [this] { proc.sendAll(); };
-        chLabel.setText("MIDI channel", juce::dontSendNotification);
-        chSlider.setSliderStyle(juce::Slider::IncDecButtons); chSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 24);
-        chAttach = std::make_unique<juce::SliderParameterAttachment>(*proc.channelParam, chSlider);
-        int hw = 0, manual = 0; for (auto& s : proc.slots) { hw += proc.mapRes.params[size_t(s.map)].hwVerified; manual++; }
-        int pairs = 0; for (auto& q : proc.mapRes.params) pairs += q.kind == ctl::Kind::Pair;
-        status.setText(juce::String(manual) + " parameters from the manual, " + juce::String(hw) + " tested on the device" + (pairs ? ", " + juce::String(pairs) + " two-CC controls not supported yet" : "")
-                       + ". Turn on CC receive and transmit on the device.", juce::dontSendNotification);
-        status.setFont(juce::FontOptions(12.0f));
-        for (auto* w : std::initializer_list<juce::Component*>{ &group, &filter, &sendAll, &chLabel, &chSlider, &status, &list }) c.addAndMakeVisible(w);
-        list.setModel(this); list.setRowHeight(30);
-        frame.header().onInfo = [this] { juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "UltraNova Controller",
-            "Free and open source by Studio 87. Values come from the maker's MIDI list. Only messages listed in the map are sent. Support: ko-fi.com/studio87"); };
-        rebuild(); setResizable(true, true); getConstrainer()->setFixedAspectRatio(760.0 / 560.0); setResizeLimits(380, 280, 1900, 1400); setSize(760, 560);
-    }
-    void resized() override
-    {
-        frame.setBounds(getLocalBounds()); auto r = frame.content().getLocalBounds().reduced(10);
-        auto top = r.removeFromTop(28); group.setBounds(top.removeFromLeft(160)); top.removeFromLeft(8); filter.setBounds(top.removeFromLeft(160)); top.removeFromLeft(8);
-        sendAll.setBounds(top.removeFromLeft(90)); top.removeFromLeft(8); chLabel.setBounds(top.removeFromLeft(90)); chSlider.setBounds(top.removeFromLeft(90));
-        r.removeFromTop(6); status.setBounds(r.removeFromBottom(34)); list.setBounds(r);
-    }
-private:
-    int getNumRows() override { return int(shown.size()); }
-    void paintListBoxItem(int, juce::Graphics&, int, int, bool) override {}
-    juce::Component* refreshComponentForRow(int row, bool, juce::Component* existing) override
-    {
-        delete existing; if (row < 0 || row >= int(shown.size())) return nullptr;
-        auto& s = proc.slots[size_t(shown[size_t(row)])]; auto& m = proc.mapRes.params[size_t(s.map)];
-        juce::String addr = m.kind == ctl::Kind::CC ? "CC " + juce::String(m.a) : "NRPN " + juce::String(m.a) + ":" + juce::String(m.b) + (m.kind == ctl::Kind::NRPN14 ? " (14 bit)" : "");
-        return new ParamRow(*s.param, addr + (m.rangeFromManual ? ", range from the manual" : ", range 0 to 127 assumed") + (m.hwVerified ? ", tested on hardware" : ", not tested on hardware yet"));
-    }
-    void rebuild()
-    {
-        shown.clear(); const auto g = group.getSelectedId() == 1 ? juce::String() : group.getText(); const auto f = filter.getText().toLowerCase();
-        for (size_t i = 0; i < proc.slots.size(); ++i)
-        {
-            auto& m = proc.mapRes.params[size_t(proc.slots[i].map)];
-            if (g.isNotEmpty() && juce::String(m.group) != g) continue;
-            if (f.isNotEmpty() && !(juce::String(m.name).toLowerCase().contains(f) || juce::String(m.group).toLowerCase().contains(f))) continue;
-            shown.push_back(int(i));
-        }
-        list.updateContent(); list.repaint();
-    }
-    CtlProcessor& proc; catui::CatFrame frame; juce::ComboBox group; juce::TextEditor filter; juce::TextButton sendAll; juce::Label chLabel, status; juce::Slider chSlider;
-    std::unique_ptr<juce::SliderParameterAttachment> chAttach; juce::ListBox list; std::vector<int> shown;
-};
-
 juce::AudioProcessorEditor* CtlProcessor::createEditor()
 {
-    // The real window is built from the mockup. The list of every parameter (CtlEditor) opens from the gear button.
+    // The window is built from the mockup. The gear button opens src/ui/ParamsPage.h inside it.
     auto* ed = new unova::Editor(*this);
     ed->restoreWidth(editorWidth); ed->onWidth = [this](int w) { editorWidth = w; };
     ed->getLibraryRoot = [this] { return libraryRoot.isNotEmpty() ? juce::File(libraryRoot) : unova::defaultLibraryRoot(); };
     ed->setLibraryRoot = [this](const juce::File& f) { libraryRoot = f.getFullPathName(); };
+    ed->params.items = [this]
+    {
+        std::vector<unova::ParamItem> v;
+        for (auto& sl : slots)
+        {
+            const auto& m = mapRes.params[size_t(sl.map)];
+            v.push_back({ sl.param, juce::String(m.name), juce::String(m.group), (m.kind == ctl::Kind::CC ? "CC " + juce::String(m.a) : "NRPN " + juce::String(m.a) + ":" + juce::String(m.b)), m.hwVerified });
+        }
+        return v;
+    };
+    ed->params.sendAll = [this] { sendAll(); }; ed->params.sendChannel = channelParam; ed->params.receiveChannel = inChannelParam;
     ed->port = this; ed->blocksRun = [this] { return blocksRun(); };
     ed->showPage(std::getenv("UNOVA_PAGE") ? std::getenv("UNOVA_PAGE") : "osc");   // build the first page again now that the hooks exist
-    ed->openAllParameters = [this]
-    {
-        juce::DialogWindow::LaunchOptions o; o.content.setOwned(new CtlEditor(*this)); o.dialogTitle = "All parameters"; o.componentToCentreAround = nullptr;
-        o.dialogBackgroundColour = juce::Colour(0xff161638); o.escapeKeyTriggersCloseButton = true; o.useNativeTitleBar = true; o.resizable = true; o.launchAsync();
-    };
     return ed;
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new CtlProcessor(); }

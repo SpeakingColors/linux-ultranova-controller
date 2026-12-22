@@ -41,8 +41,9 @@ inline bool validate(const uint8_t* d, size_t n, std::string* why = nullptr)
 {
     auto no = [&](const char* m) { if (why) *why = m; return false; };
     if (n != kPatchSize) return no("not 526 bytes long");
-    // bytes 9, 10, 13 and 14 are the same in the one bank file we have but may depend on the synth's version, so they are not checked
-    for (size_t i = 0; i < headerPrefix().size(); ++i) if (i != 9 && i != 10 && d[i] != headerPrefix()[i]) return no("header is not an UltraNova patch dump");
+    // byte 8 holds control bits that a real UltraNova sets (the bank file has 0 there; v0.6.0 rejected grabbed patches because of it);
+    // bytes 9, 10, 13 and 14 may depend on the synth's version. None of them says whether this is a patch, so they are not checked.
+    for (size_t i = 0; i < headerPrefix().size(); ++i) if (i != 8 && i != 9 && i != 10 && d[i] != headerPrefix()[i]) return no("header is not an UltraNova patch dump");
     if (d[kPatchSize - 1] != 0xF7) return no("does not end with F7");
     for (size_t i = 1; i + 1 < n; ++i) if (d[i] > 0x7F) return no("data byte above 127");
     return true;
