@@ -80,6 +80,7 @@ struct Port
     virtual int global(const std::string&) { return -1; }
     virtual void setGlobal(const std::string&, int) {}
     virtual unsigned heard() { return 0; }       // counts MIDI messages from the synth
+    virtual std::string lastValueText() { return {}; }   // the value of that control in words
     virtual std::pair<std::string, int> lastMoved() { return { {}, 0 }; }   // name and value of the last control that moved
 };
 

@@ -157,10 +157,15 @@ public:
     }
 };
 
-// Waveform choices: 6 basic, 36 wavetables, audio input. The wavetable shapes are illustrative (the real tables are not in Novation's MIDI document).
-inline int waveCount() { return 43; }
-inline juce::String waveName(int i) { static const char* n[6] = { "Sine", "Triangle", "Sawtooth", "Saw 9:1 PW", "Square", "Pulse" }; return i < 6 ? n[i] : i < 42 ? "Wavetable " + juce::String(i - 5) : "Audio in"; }
-inline juce::String waveShort(int i) { static const char* n[6] = { "Sine", "Triangle", "Sawtooth", "Saw 9:1 PW", "Square", "Pulse" }; return i < 6 ? n[i] : i < 42 ? "WT " + juce::String(i - 5) : "Audio"; }
+// The 72 waveforms in the order of the waveform table in Novation's user guide. The drawn shapes of the digital waves and wavetables are illustrative.
+inline int waveCount() { return 72; }
+inline juce::String waveName(int i)
+{
+    static const char* n[34] = { "Sine", "Triangle", "Sawtooth", "Saw 9:1 PW", "Saw 8:2 PW", "Saw 7:3 PW", "Saw 6:4 PW", "Saw 5:5 PW", "Saw 4:6 PW", "Saw 3:7 PW", "Saw 2:8 PW", "Saw 1:9 PW", "Pulse", "Square", "BassCamp", "Bass FM", "EP Dull", "EP Bell",
+        "Clav", "DoubReed", "Retro", "StrnMch1", "StrnMch2", "Organ 1", "Organ 2", "EvilOrg", "HiStuff", "Bell FM1", "Bell FM2", "DigBell1", "DigBell2", "DigBell3", "DigBell4", "DigiPad" };
+    return i < 34 ? juce::String(n[juce::jmax(0, i)]) : i < 70 ? "Wavetable " + juce::String(i - 33) : i == 70 ? "Audio in L" : "Audio in R";
+}
+inline juce::String waveShort(int i) { return i >= 34 && i < 70 ? "WT " + juce::String(i - 33) : waveName(i); }
 inline std::function<float(float)> waveFn(int i)
 {
     const float tp = juce::MathConstants<float>::twoPi;
@@ -169,11 +174,11 @@ inline std::function<float(float)> waveFn(int i)
         case 0: return [=](float t) { return std::sin(tp * t); };
         case 1: return [](float t) { return t < 0.5f ? 4 * t - 1 : 3 - 4 * t; };
         case 2: return [](float t) { return 2 * t - 1; };
-        case 3: return [](float t) { return t < 0.9f ? 2 * (t / 0.9f) - 1 : -1.0f; };
-        case 4: return [](float t) { return t < 0.5f ? 1.0f : -1.0f; };
-        case 5: return [](float t) { return t < 0.25f ? 1.0f : -1.0f; };
+        case 12: return [](float t) { return t < 0.25f ? 1.0f : -1.0f; };
+        case 13: return [](float t) { return t < 0.5f ? 1.0f : -1.0f; };
     }
-    if (i >= 42) return [tp](float t) { return 0.75f * std::sin(tp * 2 * t) + 0.25f * std::sin(tp * 7 * t + 1); };
+    if (i >= 3 && i <= 11) return [k = (float) (i - 2) / 10.0f](float t) { return (1 - k) * (2 * t - 1) + k * (t < 0.5f ? 1.0f : -1.0f); };   // sawtooth and pulse mixed
+    if (i >= 70) return [tp](float t) { return 0.75f * std::sin(tp * 2 * t) + 0.25f * std::sin(tp * 7 * t + 1); };
     float x = (float) (i * 7 + 3); auto rnd = [&x] { x = std::fmod(x * 9301.0f + 49297.0f, 233280.0f); return x / 233280.0f; };
     std::array<std::pair<float, float>, 5> h; for (int k = 0; k < 5; ++k) { const float a = rnd() / (float) (k + 1) * (1.6f - (float) (k + 1) * 0.2f), ph = rnd() * 6.28f; h[(size_t) k] = { a, ph }; }
     auto eval = [h, tp](float t) { float v = 0; for (size_t k = 0; k < 5; ++k) v += h[k].first * std::sin(tp * (float) (k + 1) * t + h[k].second); return v; };
@@ -183,12 +188,12 @@ inline std::function<float(float)> waveFn(int i)
 // amount 0..1 is the Pulsewidth/WT index control: it sets the duty of the Pulse wave and morphs a wavetable toward the next one (illustrative, like the tables).
 inline juce::Path wavePath(int i, juce::Rectangle<float> r, float amount = -1.0f)
 {
-    juce::Path p; auto f = waveFn(i); auto f2 = (amount >= 0.0f && i >= 6 && i < 41) ? waveFn(i + 1) : f;
+    juce::Path p; auto f = waveFn(i); auto f2 = (amount >= 0.0f && i >= 34 && i < 69) ? waveFn(i + 1) : f;
     const float duty = 0.05f + 0.9f * juce::jlimit(0.0f, 1.0f, amount < 0.0f ? 0.25f : amount);
     for (int k = 0; k <= 48; ++k)
     {
         const float t = (float) k / 48.0f, x = r.getX() + t * r.getWidth();
-        float v = f(t); if (amount >= 0.0f) { if (i == 5) v = t < duty ? 1.0f : -1.0f; else if (i >= 6 && i < 41) v += (f2(t) - v) * amount; }
+        float v = f(t); if (amount >= 0.0f) { if (i == 12) v = t < duty ? 1.0f : -1.0f; else if (i >= 34 && i < 69) v += (f2(t) - v) * amount; }
         const float y = r.getCentreY() - v * r.getHeight() / 2; if (k) p.lineTo(x, y); else p.startNewSubPath(x, y);
     }
     return p;
@@ -201,7 +206,7 @@ public:
     std::function<void(WaveDial&)> onOpen;
     WaveDial(juce::RangedAudioParameter* p, juce::Colour c) : param(p), colour(c)
     {
-        setMouseCursor(juce::MouseCursor::PointingHandCursor); setTooltip("Click to choose a waveform (value meanings are assumed, not yet checked on a real UltraNova)");
+        setMouseCursor(juce::MouseCursor::PointingHandCursor); setTooltip("Click to choose a waveform");
         if (p) { attach = std::make_unique<juce::ParameterAttachment>(*p, [this](float v) { index = juce::jlimit(0, waveCount() - 1, juce::roundToInt(v)); repaint(); }); attach->sendInitialUpdate(); }
     }
     void followShape(juce::RangedAudioParameter* q)
@@ -239,7 +244,7 @@ public:
         g.setColour(juce::Colours::black.withAlpha(0.5f)); g.fillRoundedRectangle(getLocalBounds().toFloat().translated(0, 6), 10);
         g.setColour(juce::Colour(0xff15171C)); g.fillRoundedRectangle(getLocalBounds().toFloat(), 10); g.setColour(juce::Colour(0xff3A3F4A)); g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 10, 1);
         g.setColour(juce::Colour(0xffE6E8EC)); g.setFont(makeFont(600, false, 14)); g.drawText("Waveform", kPad, 8, 200, 20, juce::Justification::centredLeft);
-        g.setColour(juce::Colour(0xff8D93A0)); g.setFont(makeFont(400, false, 10)); g.drawText("6 basic, 36 wavetables, audio input. Wavetable shapes are illustrative.", 120, 8, getWidth() - 120 - kPad, 20, juce::Justification::centredRight);
+        g.setColour(juce::Colour(0xff8D93A0)); g.setFont(makeFont(400, false, 10)); g.drawText("34 waves, 36 wavetables, 2 audio inputs. Digital and wavetable shapes are illustrative.", 120, 8, getWidth() - 120 - kPad, 20, juce::Justification::centredRight);
         for (int i = 0; i < waveCount(); ++i)
         {
             auto r = tile(i).toFloat(); const bool on = i == current, hot = i == hover;
@@ -447,7 +452,7 @@ public:
     }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (F) { F->beginChangeGesture(); pset(F, pget(F) + (w.deltaY > 0 ? 2.0f : -2.0f)); F->endChangeGesture(); } }
 private:
-    void tip() { setTooltip(title + ": " + filterType(juce::roundToInt(pget(T))).name + ", frequency " + juce::String(juce::roundToInt(pget(F))) + ", resonance " + juce::String(juce::roundToInt(pget(R))) + " (click = choose type, drag sideways = frequency, up or down = resonance; type order and Hz scale assumed)"); }
+    void tip() { setTooltip(title + ": " + filterType(juce::roundToInt(pget(T))).name + ", frequency " + juce::String(juce::roundToInt(pget(F))) + ", resonance " + juce::String(juce::roundToInt(pget(R))) + " (click = choose type, drag sideways = frequency, up or down = resonance; the curve is illustrative)"); }
     juce::RangedAudioParameter *T, *F, *R; juce::Colour ring, curve; juce::String title; float last = -1, f0 = 0, r0 = 0;
 };
 
@@ -469,7 +474,7 @@ public:
             { if (safe != nullptr && r > 0 && param) { param->beginChangeGesture(); pset(param, (float) (r - 1)); param->endChangeGesture(); repaint(); } });
     }
 private:
-    void tip() { setTooltip(title + ": " + text() + " (click to choose; the list order is assumed, not yet checked on a real UltraNova)"); }
+    void tip() { setTooltip(title + ": " + text() + " (click to choose)"); }
     juce::RangedAudioParameter* param; juce::StringArray options; juce::Font font; juce::Colour col; juce::String title, last;
 };
 
@@ -509,7 +514,7 @@ public:
     RouteTiles(juce::RangedAudioParameter* p, std::vector<juce::Rectangle<float>> t) : param(p), tiles(std::move(t))
     {
         juce::Rectangle<float> u; for (auto& r : tiles) u = u.isEmpty() ? r : u.getUnion(r); origin = u.getPosition(); setBounds(u.toNearestInt()); setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        setTooltip("Filter routing: click a tile to choose (the order of the list is assumed, not confirmed by the maker's document)");
+        setTooltip("Filter routing: click a tile to choose");
     }
     int current() const { return juce::jlimit(0, (int) tiles.size() - 1, juce::roundToInt(pget(param))); }
     void refresh() { if (current() != last) repaint(); }
@@ -551,7 +556,7 @@ public:
     {
         juce::Rectangle<float> u = list; for (auto& t : tl) u = u.getUnion(t); for (auto& t : rt) u = u.getUnion(t);
         origin = u.getPosition(); setBounds(u.toNearestInt()); setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        setTooltip("Effects: click a slot to edit it, click an effect to put it in that slot, click a routing to choose it (list orders are assumed, not checked on a real UltraNova)");
+        setTooltip("Effects: click a slot to edit it, click an effect to put it in that slot, click a routing to choose it");
     }
     int cur() const { return juce::jlimit(0, 4, *sel); }
     int effect() const { return juce::jlimit(0, fxNames().size() - 1, juce::roundToInt(pget(slots[(size_t) cur()]))); }
@@ -664,16 +669,24 @@ public:
             { if (safe != nullptr && r > 0 && param) { param->beginChangeGesture(); pset(param, (float) (r - 1)); param->endChangeGesture(); repaint(); } });
     }
 private:
-    void tip() { setTooltip(juce::String("LFO waveform: ") + lfoNames()[juce::jlimit(0, lfoNames().size() - 1, juce::roundToInt(pget(param)))] + " (click to choose; list order assumed, stepped patterns illustrative)"); }
+    void tip() { setTooltip(juce::String("LFO waveform: ") + lfoNames()[juce::jlimit(0, lfoNames().size() - 1, juce::roundToInt(pget(param)))] + " (click to choose, stepped patterns illustrative)"); }
     juce::RangedAudioParameter* param; float last = -1;
 };
 
 // A knob wired to one parameter (or disabled at the mockup's resting angle when there is none).
-// The modulation matrix rows. Names come from the maker's Sources table (display names) and Destination table; which controller value picks which name is assumed (value = position in the list)
+// Lists as printed in Novation's user guide. Their order was checked against 384 real patches (for example: the LFO numbers of the sources, 180 deg as value 61).
+inline juce::StringArray phaseNames() { juce::StringArray o { "Free" }; for (int d = 0; d < 120; ++d) o.add(juce::String(d * 3) + " deg"); return o; }
+inline const juce::StringArray& noiseNames() { static const juce::StringArray n { "White", "High", "Band", "High-Band" }; return n; }
+inline const juce::StringArray& portaNames() { static const juce::StringArray n { "Exponential", "Linear" }; return n; }
+inline const juce::StringArray& arpNames() { static const juce::StringArray n { "Up", "Down", "Up-Down 1", "Up-Down 2", "Played", "Random", "Chord" }; return n; }
+inline const juce::StringArray& polyNames() { static const juce::StringArray n { "Mono", "Mono Auto-Glide", "Poly 1", "Poly 2", "Mono 2" }; return n; }
+inline const juce::StringArray& driveNames() { static const juce::StringArray n { "Diode", "Valve", "Clipper", "XOver", "Rectify", "BitsDown", "RateDown" }; return n; }
+inline juce::StringArray noteNames() { static const char* n[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; juce::StringArray o; for (int i = 0; i < 128; ++i) o.add(juce::String(n[i % 12]) + " " + juce::String(i / 12 - 2)); return o; }
+// The modulation matrix rows. Names come from the maker's Sources table (display names) and Destination table; which controller value picks which name is assumed
 // and only the entries printed in the tables available to us are named, the rest show as numbers.
 inline const juce::StringArray& modSourceNames()
 {
-    static const juce::StringArray n { "Direct", "ModWheel", "AftTouch", "Express", "Velocity", "Keyboard", "Lfo1+", "Lfo2+", "Lfo3+", "Lfo1+/-", "Lfo2+/-", "Lfo3+/-", "Env1Amp", "Env2Filt", "Env3", "Env4", "Env5", "Env6" };
+    static const juce::StringArray n { "Direct", "ModWheel", "AftTouch", "Express", "Velocity", "Keyboard", "Lfo1+", "Lfo1+/-", "Lfo2+", "Lfo2+/-", "Lfo3+", "Lfo3+/-", "Env1Amp", "Env2Filt", "Env3", "Env4", "Env5", "Env6" };
     return n;
 }
 inline const juce::StringArray& modDestNames()
@@ -744,7 +757,7 @@ public:
         const auto hit = locate(getMouseXYRelative().toFloat()); if (hit.first < 0) return {};
         const juce::String what[] = { "Source 1", "Source 2", "Touch enable (raw value, its meaning is not in the maker's document)", "Destination", "Depth (-64 to +63)" };
         const int slot = rows[(size_t) hit.first].slot; const bool list = hit.second == 0 || hit.second == 1 || hit.second == 3;
-        return "Slot " + juce::String(slot) + ", " + what[hit.second] + (list ? ": click to choose (the list order is assumed and only the entries printed in the maker's tables are named)" : hit.second == 4 ? ": drag, wheel, double click resets to 0" : ": drag up or down, wheel, double click resets");
+        return "Slot " + juce::String(slot) + ", " + what[hit.second] + (list ? ": click to choose" : hit.second == 4 ? ": drag, wheel, double click resets to 0" : ": drag up or down, wheel, double click resets");
     }
 private:
     std::pair<int, int> locate(juce::Point<float> pt) const
@@ -1019,8 +1032,8 @@ public:
             for (auto& nr : data->navRows) if (nr.rect.contains(r.r.getCentre()) && r.t != nr.label) skip.insert((int) i);   // the summary is drawn by paintMenuRow
             if (skip.count((int) i)) continue;
             if (r.t == "Denim Fix") { r.r = r.r.withWidth(240); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { return patchText(); }; continue; }   // the name in the artwork is only an example
-            if (r.t == "Touch 8") { r.r = r.r.withWidth(200); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; const auto n = jstr(m.first); return n.isEmpty() ? juce::String("-") : n.length() > 20 ? n.substring(0, 19) + "." : n; }; continue; }
-            if (r.t == "Off" && r.r.getY() < 200) { r.r = r.r.withLeft(258); align.insert_or_assign((int) i, juce::Justification::centredRight); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; return m.first.empty() ? juce::String("-") : juce::String(m.second); }; continue; }
+            if (r.t == "Touch 8") { r.r = r.r.withWidth(200); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; const auto n = jstr(m.first); return n.isEmpty() ? juce::String("-") : [&] { const int room = juce::jlimit(8, 20, 23 - jstr(port->lastValueText()).length()); return n.length() > room ? n.substring(0, room - 1) + "." : n; }(); }; continue; }
+            if (r.t == "Off" && r.r.getY() < 200) { r.r = r.r.withLeft(120); align.insert_or_assign((int) i, juce::Justification::centredRight); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; return m.first.empty() ? juce::String("-") : jstr(port->lastValueText()); }; continue; }
             if (r.t.startsWith("USB")) { r.r = r.r.withWidth(150).translated(4, 0); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { return linked ? juce::String("Synth connected") : port != nullptr && port->heard() > 0 ? juce::String("MIDI received") : juce::String("Synth not heard yet"); }; continue; }
             if (r.t.endsWith(" Semi") && ns < 3) { if (auto* p = find(semi[ns++])) live[(int) i] = [p] { return Field::text(p, true) + " Semi"; }; }
             else if (r.t.length() >= 4 && (r.t.startsWith("LP") || r.t.startsWith("BP") || r.t.startsWith("HP")) && r.t.containsAnyOf("0123456789") && nf < 2) { if (auto* p = find(nf++ == 0 ? "cc_68" : "cc_82")) live[(int) i] = [p] { return juce::String(filterType(juce::roundToInt(pget(p))).name); }; }
@@ -1063,8 +1076,8 @@ public:
                 bits("nrpn_1_61", 2, { 411, 436, 26, 13 }, "Arpeggiator latch", {}, -1, true);
                 bits("nrpn_1_55", 1, tw(163, 12), "Vocoder sibilance type", { "High Pass", "Noise" }, 163);
                 auto drop = [this](int run, const char* id, juce::StringArray o, float w, const juce::String& name) { auto* q = find(id); if (!q) return; skip.insert(run); auto d = std::make_unique<Dropdown>(q, std::move(o), data->runs[(size_t) run], data->runs[(size_t) run].r.withSizeKeepingCentre(w, 16), name); addAndMakeVisible(*d); dropdowns.push_back(std::move(d)); };
-                drop(146, "nrpn_1_62", { "1", "2", "3", "4" }, 34, "Arpeggiator octaves"); drop(172, "cc_89", syncNames(), 36, "Pan rate sync"); bindFxExtras();
-                dropdown("Up", "nrpn_1_65", { "Up", "Down", "Alt 1", "Alt 2", "Random", "Played", "Chord" }, "Arpeggiator mode");
+                drop(146, "nrpn_1_62", { "1", "2", "3", "4", "5", "6", "7", "8" }, 34, "Arpeggiator octaves"); drop(172, "cc_89", syncNames(), 36, "Pan rate sync"); bindFxExtras();
+                dropdown("Up", "nrpn_1_65", arpNames(), "Arpeggiator mode");
             }
             return;
         }
@@ -1075,15 +1088,16 @@ public:
             auto* p = find(id); if (!p) return; const auto& r = data->runs[(size_t) run]; skip.insert(run);
             auto f = std::make_unique<Field>(p, centred, r, juce::Rectangle<float>(40, 20).withCentre(r.r.getCentre())); addAndMakeVisible(*f); fields.push_back(std::move(f)); };
         box(78, "cc_26", true); box(79, "cc_28", true); box(104, "cc_37", true); box(105, "cc_40", true); box(130, "cc_48", true); box(131, "cc_50", true);
-        box(171, "cc_14", false);
+        box(177, "cc_9", true);   // pre-glide in semitones
         bindMixerAndEnvelope(0);
         auto dropAt = [this](int run, const char* id, juce::StringArray opts, const juce::String& name) {   // drop-down on the run with this index (the text of the box is not unique on this page)
             auto* q = find(id); if (!q || (size_t) run >= data->runs.size()) return; const auto& r = data->runs[(size_t) run]; skip.insert(run);
             auto d = std::make_unique<Dropdown>(q, std::move(opts), r, juce::Rectangle<float>(juce::jmax(56.0f, r.r.getWidth() + 18.0f), 18).withCentre(r.r.getCentre()), name); addAndMakeVisible(*d); dropdowns.push_back(std::move(d)); };
-        dropAt(148, "cc_17", { "Free", "0", "45", "90", "135", "180", "225", "270", "315" }, "Oscillator start phase");
-        dropAt(150, "cc_18", { "Off", "On" }, "Fixed note");
-        dropAt(158, "cc_57", { "White", "Pink", "Red", "Blue" }, "Noise type");
-        dropdown("Exponential", "cc_12", { "Linear", "Exponential" }, "Portamento mode"); dropdown("Mono Auto-Glide", "cc_3", { "Mono", "Mono Auto-Glide", "Poly 1", "Poly 2", "Mono 2" }, "Polyphony mode");
+        dropAt(171, "cc_14", { "Off", "2", "3", "4" }, "Unison voices per note");
+        dropAt(148, "cc_17", phaseNames(), "Oscillator start phase");
+        { auto o = noteNames(); o.set(0, "Off"); dropAt(150, "cc_18", o, "Fixed note: every key plays this note"); }
+        dropAt(158, "cc_57", noiseNames(), "Noise type");
+        dropdown("Exponential", "cc_12", portaNames(), "Portamento mode"); dropdown("Mono Auto-Glide", "cc_3", polyNames(), "Polyphony mode");
     }
     void dropdown(const juce::String& boxText, const char* id, juce::StringArray opts, const juce::String& name)
     {
@@ -1108,7 +1122,7 @@ public:
             auto bits = [&](int shift, int width, juce::StringArray o, const juce::String& name, float w) { if (pk) { skip.insert(id); auto d = std::make_unique<BitsBox>(pk, shift, width, std::move(o), r, box(w), name); addAndMakeVisible(*d); bitBoxes.push_back(std::move(d)); } };
             if (r.t.endsWith("LFO 1") && r.font.getHeight() > 14) live[id] = [this] { return juce::String::fromUTF8("\xe2\x97\x8f LFO ") + juce::String(lfoSel + 1); };
             else if (r.t.endsWith("Envelope 6") && r.font.getHeight() > 14) live[id] = [this] { return juce::String::fromUTF8("\xe2\x97\x8f Envelope ") + juce::String(envSel + 1); };
-            else if (r.t == "0 deg") { juce::StringArray o { "Free" }; for (int d = 0; d < 119; ++d) o.add(juce::String(d * 3) + " deg"); drop(n(1), o, "LFO start phase", 50); }
+            else if (r.t == "0 deg") { drop(n(1), phaseNames(), "LFO start phase", 50); }
             else if (r.t == "Legato" && r.r.getY() < 170) bits(3, 1, { "Legato", "Re-Trig" }, "When the LFO delay starts again", 58);
             else if (r.t == "Fade In") bits(4, 2, { "Fade In", "Fade Out", "Gate In", "Gate Out" }, "What the LFO does after its delay", 58);
             else if (r.t == "Off" && r.r.getY() < 170 && r.r.getX() < 960) drop(n(7), syncNames(), "LFO rate sync", 50);
@@ -1130,7 +1144,7 @@ public:
         for (int id : usedRuns)
         {
             const auto& r = data->runs[(size_t) id]; const int s = r.t.getIntValue() - 1; if (s < 0 || s > 19) continue; const bool lfo = r.r.getY() < 165; const int a = juce::roundToInt(pget(find(slotId(s, 0)))), b = juce::roundToInt(pget(find(slotId(s, 1))));
-            auto is = [&](int v) { return lfo ? v == 6 + lfoSel || v == 9 + lfoSel : v == 12 + envSel; }; const auto c = is(a) || is(b) ? juce::Colours::white : juce::Colour(0xff4A5063); if (tint.count(id) == 0 || tint[id] != c) { tint[id] = c; repaint(r.r.expanded(2, 2).toNearestInt()); }
+            auto is = [&](int v) { return lfo ? v == 6 + 2 * lfoSel || v == 7 + 2 * lfoSel : v == 12 + envSel; }; const auto c = is(a) || is(b) ? juce::Colours::white : juce::Colour(0xff4A5063); if (tint.count(id) == 0 || tint[id] != c) { tint[id] = c; repaint(r.r.expanded(2, 2).toNearestInt()); }
         }
     }
     void bindFxExtras()
@@ -1163,7 +1177,6 @@ public:
     }
     // Mono trigger, touch and track note of the envelope on this page. env: 0 amp, 1 filter, 2..5 = envelope 3..6
     static juce::StringArray touchNames(bool amp) { juce::StringArray o { "Off" }; for (const char* w : { "Re-Trig", "Trigger", "Enable" }) { for (int i = 1; i <= 8; ++i) o.add("T" + juce::String(i) + " " + w); if (amp) break; } return o; }
-    static juce::StringArray noteNames() { static const char* n[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; juce::StringArray o; for (int i = 0; i < 128; ++i) o.add(juce::String(n[i % 12]) + " " + juce::String(i / 12 - 2)); return o; }
     void bindEnvelopeBoxes(int env)
     {
         static const char* touch[6] = { "cc_117", "nrpn_0_13", "nrpn_0_27", "nrpn_0_41", "nrpn_0_55", "nrpn_0_69" };

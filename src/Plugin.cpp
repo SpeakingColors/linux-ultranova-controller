@@ -14,6 +14,35 @@ namespace
 constexpr int kMaxParams = 640;     // the whole map (about 480) plus headroom
 constexpr size_t kMsgsPerBlock = 48;   // at most this many MIDI messages per audio block (16 NRPNs), so a device is never flooded
 
+// What a value is called, for the DAW's automation lanes: the same words as in the window. Anything without a known name stays a number.
+juce::String valueWord(const juce::String& id, const juce::String& name, int v)
+{
+    using namespace unova; const auto pick = [v](const juce::StringArray& a) { return v < a.size() ? a[v] : juce::String(v); }; const auto is = [&](std::initializer_list<const char*> l) { for (auto* c : l) if (id == c) return true; return false; };
+    if (is({ "cc_19", "cc_29", "cc_41" })) return waveName(v);
+    if (id == "cc_14") return pick({ "Off", "2 voices", "3 voices", "4 voices" });
+    if (id == "cc_3") return pick(polyNames());
+    if (id == "cc_12") return pick(portaNames());
+    if (id == "cc_57") return pick(noiseNames());
+    if (id == "cc_17" || name.endsWith("Phase Offset")) return pick(phaseNames());
+    if (id == "cc_18") return v == 0 ? juce::String("Off") : pick(noteNames());
+    if (is({ "cc_65", "cc_81", "nrpn_1_0", "nrpn_1_3" })) return pick(driveNames());
+    if (is({ "cc_68", "cc_82" })) return v < 14 ? juce::String(filterType(v).name) : juce::String(v);
+    if (id == "nrpn_1_65") return pick(arpNames());
+    if (is({ "nrpn_1_62", "nrpn_1_66" })) return juce::String(v + 1);
+    if (is({ "nrpn_1_63" })) return v + 1 < syncNames().size() ? syncNames()[v + 1] : juce::String(v);
+    if (id == "nrpn_1_49") return v >= 4 && v - 3 < syncNames().size() ? syncNames()[v - 3] : juce::String(v);
+    if (name.contains("Effect Select")) return pick(fxNames());
+    if (name.endsWith("Touch Enable")) return v == 0 ? juce::String("Off") : v < 9 ? "Touch " + juce::String(v) : juce::String(v);
+    if (id == "nrpn_1_67") return pick({ "Off", "On" });
+    if (id == "cc_60") return pick({ "Bypass", "Single", "Series", "Parallel", "Parallel 2", "Drum" });
+    if (id == "nrpn_0_97") return pick({ "1+2+3+4+5", "1>(2+3+4+5)", "1>2>(3+4+5)", "1>2>3>(4+5)", "1>2>3>4>5", "1>2 +3>4+5", "1>2>3 +4+5", "1>2>3>4 +5" });
+    if (name.startsWith("Lfo") && name.endsWith("Waveform")) return pick(lfoNames());
+    if (name.endsWith("Rate Sync") || name.endsWith("Delay Sync") || name.endsWith("Sync Time")) return pick(syncNames());
+    if (name.startsWith("ModMatrix")) { if (name.contains("Source")) return pick(modSourceNames()); if (name.contains("Destination")) return pick(modDestNames()); if (name.contains("Depth")) return (v > 64 ? "+" : "") + juce::String(v - 64); }
+    if (id.startsWith("nrpn_")) for (int e = 1; e < 15; ++e) for (auto& k : fxKnobs(e)) if (k.id == id) return k.text(v);
+    for (auto* c : { "cc_26", "cc_28", "cc_37", "cc_40", "cc_48", "cc_50" }) if (id == c) return (v > 64 ? "+" : "") + juce::String(v - 64);
+    return juce::String(v);
+}
 ctl::ParseResult loadMap()
 {
     return ctl::parseMap(std::string(BinaryData::params_csv, size_t(BinaryData::params_csvSize)));
@@ -32,7 +61,9 @@ public:
             if (p.kind == ctl::Kind::Pair || int(slots.size()) >= kMaxParams) continue;
             // Global / audio setup values (master tune, power-up patch, protect, routing) are never automated: a host lane must not rewrite the unit's setup
             auto ip = std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ p.id, 1 }, p.name, p.minV, p.maxV, p.defV,
-                                                                juce::AudioParameterIntAttributes().withAutomatable(!p.isGlobal()));
+                                                                juce::AudioParameterIntAttributes().withAutomatable(!p.isGlobal())
+                                                                    .withStringFromValueFunction([id = juce::String(p.id), nm = juce::String(p.name)](int v, int) { return valueWord(id, nm, v); })
+                                                                    .withValueFromStringFunction([id = juce::String(p.id), nm = juce::String(p.name)](const juce::String& t) { for (int v = 0; v < 128; ++v) if (valueWord(id, nm, v).equalsIgnoreCase(t.trim())) return v; return t.getIntValue(); }));
             Slot s; s.param = ip.get(); s.map = int(&p - mapRes.params.data()); slots.push_back(s);
             addParameter(ip.release());
         }
@@ -91,8 +122,9 @@ public:
     int slotOf(const std::string& id) const { for (size_t i = 0; i < slots.size(); ++i) if (mapRes.params[size_t(slots[i].map)].id == id) return int(i); return -1; }
     int global(const std::string& id) override { const int i = slotOf(id); return i < 0 || !known[size_t(i)].load() ? -1 : slots[size_t(i)].param->get(); }
     void setGlobal(const std::string& id, int v) override   // always sends, also when the control already shows this value
-    { const int i = slotOf(id); if (i < 0) return; auto& p = *slots[size_t(i)].param; v = juce::jlimit(0, 127, v); if (p.get() != v) lastRecv[size_t(i)] = v; p = v; known[size_t(i)] = true; pending[size_t(i)] = v; lastTouched = i; }
+    { const int i = slotOf(id); if (i < 0) return; auto& p = *slots[size_t(i)].param; v = juce::jlimit(p.getRange().getStart(), p.getRange().getEnd(), v); if (p.get() != v) lastRecv[size_t(i)] = v; p = v; known[size_t(i)] = true; pending[size_t(i)] = v; lastTouched = i; }
     unsigned heard() override { return heardCount.load(); }
+    std::string lastValueText() override { const int i = lastTouched; return i < 0 ? std::string() : slots[size_t(i)].param->getCurrentValueAsText().toStdString(); }
     std::pair<std::string, int> lastMoved() override { const int i = lastTouched; return i < 0 ? std::pair<std::string, int>{ {}, 0 } : std::pair<std::string, int>{ mapRes.params[size_t(slots[size_t(i)].map)].name, slots[size_t(i)].param->get() }; }
     unova::Here here;   // the patch the window shows; kept while the window is closed
     juce::uint32 blocksRun() const { return blocks.load() + link.ticks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either

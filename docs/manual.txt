@@ -1,27 +1,26 @@
 # Intro
-UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the Novation UltraNova, so you can control the synth from your DAW, automate it, and see its settings change in the plugin. It is an early build: the window is the full design with live pages, and some controls (the Animate page, the slot editor at the top left of the Modulation page) are still pictures. The Librarian page can read sounds from the synth, and Grab is confirmed on a real UltraNova.
+UltraNova Controller is a plugin (VST3 and CLAP) and an app for the Novation UltraNova. It shows and changes the sound of the synth from inside your DAW, records every move as automation, brings the synth's USB sound into the track, and keeps your patches in a librarian.
 
 # Quick start
-- On the Novation UltraNova, turn on MIDI CC receive and transmit (and NRPN where the device has the option).
-- Insert the plugin on a MIDI track whose output goes to the Novation UltraNova, and send the track's MIDI to the device. Set the plugin's MIDI channel to the one the device listens on.
-- Move a value in the list: the matching message is sent to the device. Turn a knob on the device: the value moves in the plugin.
-- Use the pages in the left menu to find a control.
-- Every control is an automatable parameter in your DAW.
+- In the DAW's MIDI settings, switch the UltraNova off as input and output. Close the UltraNova app and the Novation apps: on Windows only one program can use the port.
+- Put UltraNova Controller on an instrument track. The dot at the bottom left turns green when the synth answers.
+- Play the track or the keyboard at the bottom. Turn a knob in the window: the synth follows. Turn a knob on the synth: the window follows.
+- Automation: every control except Audio / Global is a parameter in the DAW, and its lane shows the same words as the window (for example Lfo1+/- or 180 deg).
+- Press Save to keep the sound in the synth. Memory Protect on the synth must be Off for that.
 
 # Honest status
-- The map has 482 entries (CC and NRPN). It was written from the maker's documentation, nothing was invented.
-- None of the 482 controls has been tested on the real device. Every control is marked "not tested on hardware yet" in the list. A range that the documentation does not print is assumed to be 0 to 127 and is marked that way.
-- The Librarian page reads the current sound or a bank from the UltraNova, plays a patch without storing it, and stores patches and banks. Grab, reading a bank and storing a whole bank are confirmed on a real UltraNova.
-- Incoming messages from the device are consumed by the plugin and never echoed back. At most 16 values are sent per audio block so the device is not flooded.
+- The map has 482 entries, written from Novation's MIDI document. The lists (waveforms, noise, arpeggiator modes, modulation sources and so on) follow Novation's user guide and were compared with 384 real UltraNova patches: no value falls outside a list, and the ones that can be cross-checked (LFO sources, effect amounts, start phase) match.
+- Confirmed on a real UltraNova: reading the current sound, reading banks, storing patches and banks, the connection from inside a DAW and the oscillator controls. The other controls are tested against a simulated synth only.
+- The UltraNova has no MPE: its aftertouch is one value for all notes, and it plays one sound on one MIDI channel. The plugin accepts notes from an MPE keyboard, but bend and pressure act on all notes together.
+- Unison: the synth itself gets quieter when you add voices. The plugin sends only the voice number and nothing else; raise the oscillator levels or Output if you want the loudness back.
 
 # Pages and live displays
 - The window is the approved design, drawn natively, with seven pages: Oscillators, Filter, Modulation, Effects, Global, Librarian and the left menu.
-- Oscillators: drag the waveform picture, or click for the list; semitone, detune and pitch boxes drag, wheel and reset with a double click; the six mixer faders, the amp envelope bars and the envelope graph (drag its four dots) move with the values.
+- Oscillators: click the waveform picture for the list of all 72 waveforms; semitone, detune and pitch boxes drag, wheel and reset with a double click; the six mixer faders, the amp envelope bars and the envelope graph (drag its four dots) move with the values.
 - Filter: the two filter windows show the response curve for the chosen type, frequency and resonance; click a window to pick the filter type; the drive type, portamento mode and polyphony mode open drop-down lists; the six routing tiles choose the filter routing; the filter envelope has the same draggable graph and bars.
 - Modulation: click the LFO window to pick one of the 37 waveforms; the Envelope 6 graph and its bars are draggable; the modulation matrix rows show the real source, second source, touch, destination and depth of slots 1 to 10 and 11 to 20: click a source or destination for a list, drag the depth bar, double click to reset.
 - Effects: click a slot to edit it, click an effect in the list (or the box under the slot) to put it in that slot, click one of the eight routings; the EQ values follow the knobs; the arpeggiator, vocoder and pan controls below are live: on and off, latch, mode, octave and sibilance type.
-- Oscillators also have drop-down lists for start phase, fixed note and noise type.
-- Lists whose order the maker's document does not print (drive types, routing, modes) use an assumed order, stated in the tooltip, until checked on a real UltraNova.
+- Oscillators also have drop-down lists for start phase (Free, 0 to 357 deg), fixed note (Off or a note), noise type and unison voices (Off, 2, 3, 4), and a box for the pre-glide in semitones.
 - Values show as plain controller numbers (centred ones as minus 64 to plus 63) because the document gives no real units.
 
 # Librarian
@@ -35,7 +34,6 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - If the synth does not keep a patch, the app stops, says so in a window with the steps, and offers Try again. A bank you import into the synth also stays in My Patches.
 - Audio / Global page: the boxes show ? until the synth has sent the value (turn that knob on the synth once) or until you choose one here. Click Memory protect to choose Off or On. The order of the choices follows Novation's user guide and is not confirmed on a real synth yet.
 - Catch a Globals & Audio dump: click it, then on the synth press GLOBAL, go to page 5 and press the button under Globals & Audio. The app keeps the answer in global-log.txt.
-- Animate page: the eight knobs, their assignments and the touch lights are a picture in this version, not live.
 - Right-click a patch, Try on the UltraNova: plays it from the synth's edit buffer. Nothing is stored; edits you had not saved on the synth are replaced.
 - In a DAW: put UltraNova Controller on a MIDI (instrument) track. In the DAW's MIDI settings switch the UltraNova off as input and output, and close the standalone app: on Windows only one program can use the port. The strip at the bottom then shows the synth's name.
 - Synth box (bottom left): the MIDI port. Normally it finds the UltraNova by itself. "Off: send MIDI through the DAW" is for DAWs that route plugin MIDI.

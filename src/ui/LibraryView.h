@@ -25,6 +25,10 @@ inline juce::File defaultLibraryRoot()
 #if JUCE_LINUX
     juce::File base = juce::SystemStats::getEnvironmentVariable("XDG_DATA_HOME", {}).isNotEmpty() ? juce::File(juce::SystemStats::getEnvironmentVariable("XDG_DATA_HOME", {}))
                                                                                                    : juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".local/share");
+#elif JUCE_MAC
+    const juce::File lib = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory), base = lib.getChildFile("Application Support");
+    const juce::File was = lib.getChildFile("Studio 87/UltraNova Controller"), now = base.getChildFile("Studio 87/UltraNova Controller");   // up to v0.8.0 the folder was one level too high
+    if (was.isDirectory() && !now.exists()) { now.getParentDirectory().createDirectory(); was.moveFileTo(now); }
 #else
     juce::File base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
 #endif

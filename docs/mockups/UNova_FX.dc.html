@@ -158,7 +158,7 @@ function setupAnim(){
   function pick(t,list,tip){var e=leaf(t)[0]; if(!e)return; var i=Math.max(0,list.indexOf(t));
     e.style.cursor='pointer';e.title=tip+': click to choose (the list is assumed, not checked on a real UltraNova)';
     e.addEventListener('click',function(ev){ev.stopPropagation();openMenu(e,list,i,function(k){i=k;e.textContent=list[k];});});}
-  pick('Up',['Up','Down','Alt 1','Alt 2','Random','Played','Chord'],'Arpeggiator mode');
+  pick('Up',['Up','Down','Up-Down 1','Up-Down 2','Played','Random','Chord'],'Arpeggiator mode');
   pick('High Pass',['High Pass','Noise'],'Vocoder sibilance type');
   pick('16th',['1/32','1/16','1/8','1/4','1/2','1/1'],'Arpeggiator rate');
   var lt=leaf('Latch')[0]; if(lt&&lt.parentElement){var pill=lt.parentElement.firstElementChild; if(pill&&pill!==lt){var lon=false;pill.style.cursor='pointer';pill.title='Latch: click to switch';pill.addEventListener('click',function(){lon=!lon;pill.style.background=lon?'#7EE3E8':'';pill.style.boxShadow=lon?'0 0 6px #7EE3E8':'';});}}

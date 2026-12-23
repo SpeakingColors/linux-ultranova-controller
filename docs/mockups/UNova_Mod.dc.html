@@ -115,7 +115,7 @@ function setupEnv(){
   env.addEventListener('pointerup',function(){drag=null;});env.title='Envelope 6: drag the dots (attack, decay and sustain level, sustain time, release)';drawE();
 }
 function setupMatrix(){
-  var SRC=["Direct","ModWheel","AftTouch","Express","Velocity","Keyboard","Lfo1+","Lfo2+","Lfo3+","Lfo1+/-","Lfo2+/-","Lfo3+/-","Env1Amp","Env2Filt","Env3","Env4","Env5","Env6"];
+  var SRC=["Direct","ModWheel","AftTouch","Express","Velocity","Keyboard","Lfo1+","Lfo1+/-","Lfo2+","Lfo2+/-","Lfo3+","Lfo3+/-","Env1Amp","Env2Filt","Env3","Env4","Env5","Env6"];
   var DST=["O123Ptch","O1Pitch","O2Pitch","O3Pitch","O1Vsync","O2Vsync","O3Vsync","O1PW/Idx","O2PW/Idx","O3PW/Idx","O1Hard","O2Hard","O3Hard","O1Level","O2Level","O3Level","NoiseLvl","RM1*3Lvl","RM2*3Lvl","F1DAmnt","F2DAmnt","F1Freq","F2Freq","F1Res","F2Res","FBalance","L1Rate","L2Rate","L3Rate","Env1Dec","Env2Dec","FX1Amnt","FX2Amnt","FX3Amnt","FX4Amnt","FX5Amnt","FXFedback","FXWetDry","Ch1Rate","Ch1Depth","Ch1Delay","Ch1Fback","Ch2Rate","Ch2Depth","Ch2Delay","Ch2Fback","Ch3Rate","Ch3Depth","Ch3Delay","Ch3Fback","Ch4Rate","Ch4Depth","Ch4Delay","Ch4Fback","Dly1Time","Dly1Fbak","Dly2Time","Dly2Fbak","EQBasLvl","EQBasFrq","EQMidLvl","EQMidFrq","EQTrbLvl","EQTrbFrq","PanPosn"];
   var hd=[].slice.call(document.querySelectorAll('span')).filter(function(d){return d.children.length===0&&d.textContent.trim()==='Destination'&&d.parentElement.children.length===6;})[0];
   var sec=hd&&hd.closest('section');if(!sec)return;

@@ -9,7 +9,7 @@ Each oscillator shows a small picture of its current waveform.
 - **Drag up or down on the picture** to step through waveforms. The picture and its name update at once.
 - **Double-click the picture** to open the waveform directory: a scrolling list of every waveform by number and name. Click one to pick it.
 - **Ctrl-click** (Cmd-click on macOS) resets the control to its saved value, like every other control in the suite.
-- The list starts with Sine, Triangle, Sawtooth and Square, followed by the wavetables. In the mockup the list has 64 slots; the final list will come from the device, so it must be checked against Novation's UltraNova documentation before release.
+- The list has the 72 entries of the waveform table in Novation's user guide: 34 waves, 36 wavetables and the two audio inputs.
 
 ## Mixer
 

@@ -11,19 +11,19 @@ Controller plugin (VST3, CLAP and standalone, Linux first) for the Novation Ultr
 **Manual:** [PDF, opens in the browser](https://github.com/SpeakingColors/linux-ultranova-controller/blob/main/docs/linux-ultranova-controller-manual.pdf)
 
 ## Status
-**Early build, backend v0.2 (not released yet).** A MIDI controller plugin (VST3 and standalone) that sends and receives the CC and NRPN messages listed in [map/params.csv](map/params.csv).
+**Early build.** A controller plugin (VST3, CLAP and standalone) that sends and receives the CC and NRPN messages listed in [map/params.csv](map/params.csv).
 
 - 482 parameters from Novation's MIDI assignments: 107 CC, 374 NRPN (envelopes, LFOs, FX, EQ, compressors, arpeggiator, gator, vocoder, 20 mod matrix slots, touch and solo controls, global audio setup) and ClockBPM as a 14 bit NRPN. Spare and packed-special NRPNs are left out on purpose.
 - The backend follows the rules printed in that document: nrpnMSB is 0 at power-up and after every data entry (so the panel's two-message NRPNs are understood), 14 bit values are sent as dataMSB then dataLSB, other controllers inside a sequence do not break it, touch and solo use 0..63 off and 64..127 on.
 - Outgoing messages are queued: the newest value per parameter wins, parameters go out in turn, and an NRPN sequence is never cut in half. At most 48 messages leave per audio block.
 - Global / audio setup values are never automated and are not sent by "Send all".
-- **None are tested on the real device yet.** Value ranges and names of choices (filter types, waveforms, effects, mod sources) are not in the source, so ranges are assumed 0 to 127 and marked that way in the plugin.
+- Lists and ranges follow Novation's user guide and were compared with 384 real patches. Automation lanes show the same words as the window. Reading, storing, the connection in a DAW and the oscillator controls are confirmed on a real UltraNova; the rest is tested against a simulated synth.
 - Tests (`sh tests/run.sh`, pure C++, no JUCE): a software model of the device written from the document checks every map entry at its minimum, middle, maximum and default on three MIDI channels, plus decoder, queue, device-inquiry parsing and fuzz runs under address and undefined-behaviour checks. The model checks that our messages follow the document, it is not a recording of the real device.
 - **Librarian page:** Grab the current sound of the synth (all controls move to match), see what is in each bank of the synth, store patches or whole banks in it (with a confirmation, an automatic backup and a check of every patch), try a patch in the synth's edit buffer, and open, edit, search, import, export, back up and restore patch banks (.syx files) in a library folder, with category, genre, favourites and undo. Nothing here ever writes to a stored slot of the synth. Grab was confirmed on a real UltraNova on 2026-12-22 (Windows, standalone app); bank files, trying a patch and Patch Up and Down are so far tested against a simulated synth (`tests/test_device.cpp`). Init and storing to a slot are not there yet.
 - **In a DAW:** an instrument plugin (VST3 and CLAP). It opens the synth's MIDI port itself, plays the notes of its track on the synth and brings the synth's USB sound into the track. Validated with pluginval; not confirmed in a real DAW with the synth yet.
 
 ## Download
-No release yet. See [Releases](https://github.com/SpeakingColors/linux-ultranova-controller/releases) for test builds when they exist.
+[Newest release](https://github.com/SpeakingColors/linux-ultranova-controller/releases): one zip with the installers, the manual and the uninstaller.
 
 ## Controls and behaviour
 - MIDI channel (send): 1 to 16. MIDI input channel (receive): 0 follows the send channel, 1 to 16 reads one channel. CC from other channels passes through unchanged.

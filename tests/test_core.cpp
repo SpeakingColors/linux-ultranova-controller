@@ -95,13 +95,13 @@ static void map_tests(const std::vector<Param>& ps)
     // spot checks against the addresses printed in the source (typed here independently of tools/gen_map.py)
     struct K { int m, l; const char* has; int lo, hi; };
     const K ks[] = { {0, 0, "FiltEnv Velocity", 0, 127}, {0, 1, "FiltEnv Attack", 0, 127}, {0, 13, "FiltEnv Touch Trigger", 0, 127}, {0, 14, "Env3 Delay", 0, 127},
-        {0, 69, "Env6 Touch Trigger", 0, 127}, {0, 70, "Lfo1 Waveform", 0, 127}, {0, 78, "Lfo1 Packed", 0, 127}, {0, 96, "Lfo3 Packed", 0, 127}, {0, 99, "Fx Slot1 Effect", 0, 127},
-        {0, 104, "Bass EQ Frequency", 0, 127}, {0, 121, "Compress2 Auto-Gain", 0, 127}, {1, 0, "Distort1 Type", 0, 127}, {1, 5, "Distort2 Output", 0, 127},
-        {1, 6, "Delay1 Time", 0, 127}, {1, 17, "Delay2 Slew", 0, 127}, {1, 24, "Phaser/Chorus1 Type", 0, 127}, {1, 47, "Phaser/Chorus4 Delay", 0, 127},
+        {0, 69, "Env6 Touch Trigger", 0, 127}, {0, 70, "Lfo1 Waveform", 0, 36}, {0, 78, "Lfo1 Packed", 0, 127}, {0, 96, "Lfo3 Packed", 0, 127}, {0, 99, "Fx Slot1 Effect", 0, 14},
+        {0, 104, "Bass EQ Frequency", 0, 127}, {0, 121, "Compress2 Auto-Gain", 0, 127}, {1, 0, "Distort1 Type", 0, 6}, {1, 5, "Distort2 Output", 0, 127},
+        {1, 6, "Delay1 Time", 0, 127}, {1, 17, "Delay2 Slew", 0, 127}, {1, 24, "Phaser/Chorus1 Type", 0, 1}, {1, 47, "Phaser/Chorus4 Delay", 0, 127},
         {1, 48, "Gator Packed", 0, 127}, {1, 54, "Gator Delay", 0, 127}, {1, 55, "Vocoder Packed", 0, 127}, {1, 60, "Vocoder Spectrum Magnify", 0, 127},
         {1, 61, "Arpeggiator Packed", 0, 127}, {1, 70, "Arpeggiator Quantise", 0, 127}, {1, 78, "Chord Transpose", 0, 127}, {1, 80, "ModMatrix Velocity Slew", 0, 127},
-        {1, 83, "ModMatrix1 Source1", 0, 127}, {1, 87, "ModMatrix1 Destination", 0, 127}, {1, 123, "ModMatrix9 Source1", 0, 127}, {1, 127, "ModMatrix9 Destination", 0, 127},
-        {2, 0, "ModMatrix10 Source1", 0, 127}, {2, 54, "ModMatrix20 Destination", 0, 127}, {2, 63, "ClockBPM", 0, 16383}, {5, 0, "Gator Level L1", 0, 7},
+        {1, 83, "ModMatrix1 Source1", 0, 17}, {1, 87, "ModMatrix1 Destination", 0, 64}, {1, 123, "ModMatrix9 Source1", 0, 17}, {1, 127, "ModMatrix9 Destination", 0, 64},
+        {2, 0, "ModMatrix10 Source1", 0, 17}, {2, 54, "ModMatrix20 Destination", 0, 64}, {2, 63, "ClockBPM", 0, 16383}, {5, 0, "Gator Level L1", 0, 7},
         {5, 15, "Gator Level L16", 0, 7}, {5, 16, "Gator Level R1", 0, 7}, {5, 31, "Gator Level R16", 0, 7}, {60, 0, "Touch 1", 0, 127}, {60, 7, "Touch 8", 0, 127},
         {61, 0, "Solo Osc1", 0, 127}, {61, 5, "Solo Noise", 0, 127}, {64, 0, "Protect", 0, 127}, {64, 4, "Global MIDI Channel", 0, 127}, {64, 28, "Input1 Gain", 0, 127},
         {64, 44, "Phones Balance", 0, 127} };

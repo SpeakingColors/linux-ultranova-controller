@@ -157,34 +157,34 @@ a{color:#E6E8EC}a:hover{color:#FFFFFF}
 </x-dc>
 <script>
 (function(){
-var NAMES=['Sine','Triangle','Sawtooth','Saw 9:1 PW','Square','Pulse'];
+var NAMES=['Sine','Triangle','Sawtooth','Saw 9:1 PW','Saw 8:2 PW','Saw 7:3 PW','Saw 6:4 PW','Saw 5:5 PW','Saw 4:6 PW','Saw 3:7 PW','Saw 2:8 PW','Saw 1:9 PW','Pulse','Square','BassCamp','Bass FM','EP Dull','EP Bell','Clav','DoubReed','Retro','StrnMch1','StrnMch2','Organ 1','Organ 2','EvilOrg','HiStuff','Bell FM1','Bell FM2','DigBell1','DigBell2','DigBell3','DigBell4','DigiPad'];
 function rnd(seed){var x=seed*9301+49297;return function(){x=(x*9301+49297)%233280;return x/233280;};}
-function fn(i,amt){ // i: 0..5 basic, 6..41 wavetables 1..36, 42 audio
+function fn(i,amt){ // i: 0..33 waves, 34..69 wavetables 1..36, 70 and 71 audio
   if(i===0)return function(t){return Math.sin(2*Math.PI*t);};
   if(i===1)return function(t){return t<.5?4*t-1:3-4*t;};
   if(i===2)return function(t){return 2*t-1;};
-  if(i===3)return function(t){return t<.9?2*(t/.9)-1:-1+(t-.9)*0;};
-  if(i===4)return function(t){return t<.5?1:-1;};
-  if(i===5){var du=.05+.9*(amt==null?.25:amt);return function(t){return t<du?1:-1;};}
+  if(i>=3&&i<=11){var mx=(i-2)/10;return function(t){return (1-mx)*(2*t-1)+mx*(t<.5?1:-1);};}
+  if(i===13)return function(t){return t<.5?1:-1;};
+  if(i===12){var du=.05+.9*(amt==null?.25:amt);return function(t){return t<du?1:-1;};}
   var r=rnd(i*7+3),h=[];for(var k=1;k<=5;k++)h.push([r()*1.0/k*(1.6-k*.2),r()*6.28]);
   var m=0;for(var q=0;q<64;q++){var v=0;h.forEach(function(a,k){v+=a[0]*Math.sin(2*Math.PI*(k+1)*q/64+a[1]);});m=Math.max(m,Math.abs(v));}
   return function(t){var v=0;h.forEach(function(a,k){v+=a[0]*Math.sin(2*Math.PI*(k+1)*t+a[1]);});return v/m;};
 }
-function d(i,x0,y0,w,h,amt){var f=fn(i,amt),g=(amt!=null&&i>=6&&i<41)?fn(i+1):f,s='';for(var k=0;k<=48;k++){var t=k/48,v=f(t);if(g!==f)v+=(g(t)-v)*amt;s+=(k?' L':'M')+(x0+t*w).toFixed(1)+','+(y0+h/2-v*h/2).toFixed(1);}return s;}
-function label(i){return i<6?NAMES[i]:i<42?'Wavetable '+(i-5):'Audio in';}
-function short(i){return i<6?NAMES[i]:i<42?'WT '+(i-5):'Audio';}
+function d(i,x0,y0,w,h,amt){var f=fn(i,amt),g=(amt!=null&&i>=34&&i<69)?fn(i+1):f,s='';for(var k=0;k<=48;k++){var t=k/48,v=f(t);if(g!==f)v+=(g(t)-v)*amt;s+=(k?' L':'M')+(x0+t*w).toFixed(1)+','+(y0+h/2-v*h/2).toFixed(1);}return s;}
+function label(i){return i<34?NAMES[i]:i<70?'Wavetable '+(i-33):i===70?'Audio in L':'Audio in R';}
+function short(i){return i>=34&&i<70?'WT '+(i-33):label(i);}
 var pop,cur;
 function close(){if(pop){pop.remove();pop=null;}}
 function build(dial,cur){
   var col=(dial.querySelector('path[stroke]')||{getAttribute:function(){return '#7EE3E8';}}).getAttribute('stroke');
   var el=document.createElement('div');el.setAttribute('role','dialog');el.setAttribute('aria-label','Choose a waveform');
   el.style.cssText='position:fixed;z-index:9999;background:#15171C;border:1px solid #3A3F4A;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.6);padding:10px;width:min(660px,94vw);max-height:76vh;overflow:auto;font-family:"Exo 2",system-ui,sans-serif;color:#E6E8EC';
-  var h='<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><b style="font-size:13px">Waveform</b><span style="font-size:10px;color:#8D93A0">6 basic, 36 wavetables, audio input. Wavetable shapes are illustrative until the real names and shapes are added.</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px">';
-  for(var i=0;i<=42;i++){
+  var h='<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><b style="font-size:13px">Waveform</b><span style="font-size:10px;color:#8D93A0">34 waves, 36 wavetables, 2 audio inputs. Digital and wavetable shapes are illustrative.</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px">';
+  for(var i=0;i<72;i++){
     var on=i===cur;
     h+='<button type="button" data-w="'+i+'" title="'+label(i)+'" style="all:unset;cursor:pointer;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 4px;border-radius:6px;border:1px solid '+(on?col:'#2E333D')+';background:'+(on?'#222833':'#1B1E25')+'">'
      +'<span style="font-size:9px;color:#8D93A0;align-self:flex-start">'+(i+1)+'</span>'
-     +'<svg width="60" height="24" viewBox="0 0 60 24"><path d="'+(i===42?'M2,12 L10,6 L16,18 L22,9 L28,15 L34,5 L40,17 L46,8 L58,12':d(i,2,3,56,18))+'" fill="none" stroke="'+(on?col:'#9AA3B5')+'" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+     +'<svg width="60" height="24" viewBox="0 0 60 24"><path d="'+(i>=70?'M2,12 L10,6 L16,18 L22,9 L28,15 L34,5 L40,17 L46,8 L58,12':d(i,2,3,56,18))+'" fill="none" stroke="'+(on?col:'#9AA3B5')+'" stroke-width="1.6" stroke-linejoin="round"/></svg>'
      +'<span style="font-size:9px;color:'+(on?'#fff':'#C5CAD6')+';white-space:nowrap">'+short(i)+'</span></button>';
   }
   el.innerHTML=h+'</div>';return el;
@@ -192,7 +192,7 @@ function build(dial,cur){
 function apply(dial,i){
   var svg=dial.querySelector('svg[aria-label^="Waveform"]');if(!svg)return;
   var p=svg.querySelector('path[stroke-width="2.4"]')||svg.querySelectorAll('path')[svg.querySelectorAll('path').length-1];
-  p.removeAttribute('transform');var am=dial._amt==null?null:dial._amt;p.setAttribute('d',i===42?'M14,32 L20,24 L24,38 L30,27 L34,35 L40,25 L44,37 L50,30':d(i,14,22,36,22,am));
+  p.removeAttribute('transform');var am=dial._amt==null?null:dial._amt;p.setAttribute('d',i>=70?'M14,32 L20,24 L24,38 L30,27 L34,35 L40,25 L44,37 L50,30':d(i,14,22,36,22,am));
   var t=svg.querySelector('text');if(t)t.textContent=label(i).toLowerCase();
   svg.setAttribute('aria-label','Waveform: '+label(i).toLowerCase());dial.dataset.wave=i;if(dial._sync)dial._sync();
 }
@@ -313,14 +313,16 @@ function dropdownBox(text,opts,startIdx){
   if(!el)return;var cur=startIdx;el.style.cursor='pointer';el.title='Click to choose (list order assumed)';
   el.addEventListener('click',function(e){e.stopPropagation();openMenu(el,opts,cur,function(i){cur=i;el.textContent=opts[i];});});
 }
-function fixedNoteBox(){
-  var lab=[].slice.call(document.querySelectorAll('span,div')).filter(function(x){return x.children.length===0&&x.textContent.trim()==='Fixed Note';})[0];
-  var el=lab&&lab.previousElementSibling; if(!el||el.textContent.trim()!=='Off')return; var cur=0;
-  el.style.cursor='pointer';el.title='Fixed note: click to choose (assumed)';
-  el.addEventListener('click',function(e){e.stopPropagation();openMenu(el,['Off','On'],cur,function(i){cur=i;el.textContent=['Off','On'][i];});});
+function valueBox(label,after,opts,cur,tip){
+  var lab=[].slice.call(document.querySelectorAll('span,div')).filter(function(x){return x.children.length===0&&x.textContent.trim()===label;})[0];
+  var el=lab&&(after?lab.nextElementSibling:lab.previousElementSibling); if(!el)return;
+  el.style.cursor='pointer';el.title=tip;el.textContent=opts[cur];
+  el.addEventListener('click',function(e){e.stopPropagation();openMenu(el,opts,cur,function(i){cur=i;el.textContent=opts[i];});});
 }
-setTimeout(function(){dropdownBox('Exponential',['Linear','Exponential'],1);dropdownBox('Mono Auto-Glide',['Mono','Mono Auto-Glide','Polyphonic'],1);
-  dropdownBox('Free',['Free','0','45','90','135','180','225','270','315'],0);dropdownBox('White',['White','Pink','Red','Blue'],0);fixedNoteBox();},900);
+function fixedNoteBox(){var n=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],o=['Off'];for(var i=1;i<128;i++)o.push(n[i%12]+' '+(Math.floor(i/12)-2));valueBox('Fixed Note',false,o,0,'Fixed note: every key plays this note');}
+function unisonBox(){valueBox('Pre Glide',true,Array.from({length:25},function(_,i){return (i>12?'+':'')+(i-12);}),12,'Pre-glide in semitones');valueBox('Voices',true,['Off','2','3','4'],0,'Unison voices per note');}
+setTimeout(function(){dropdownBox('Exponential',['Exponential','Linear'],0);dropdownBox('Mono Auto-Glide',['Mono','Mono Auto-Glide','Poly 1','Poly 2','Mono 2'],1);unisonBox();
+  var ph=['Free'];for(var q=0;q<120;q++)ph.push(q*3+' deg');dropdownBox('Free',ph,0);dropdownBox('White',['White','High','Band','High-Band'],0);fixedNoteBox();},900);
 setTimeout(setupMix,900);
 })();
 </script>

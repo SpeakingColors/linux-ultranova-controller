@@ -1,7 +1,7 @@
 -- Compiled into "Uninstall UltraNova Controller.app" by the release workflow (osacompile). Installed to /Applications by the .pkg.
 -- Removes everything the installer put on the Mac. Saved presets are kept unless you choose to delete them.
 set productName to "UltraNova Controller"
-set folderName to "UltraNovaController"
+set folderName to "UltraNova Controller"
 set presetsDir to (POSIX path of (path to application support folder from user domain)) & "Studio 87/" & folderName
 display dialog "Remove " & productName & " from this Mac?" & return & return & "This deletes the plugin, the standalone app, the manual and this uninstaller." buttons {"Cancel", "Remove"} default button "Cancel" with icon caution
 set keepPresets to true
@@ -10,7 +10,7 @@ if hasPresets then
 	set r to display dialog "Also delete your saved presets?" & return & return & presetsDir buttons {"Keep presets", "Delete presets"} default button "Keep presets" with icon caution
 	if button returned of r is "Delete presets" then set keepPresets to false
 end if
-set cmds to "rm -rf '/Library/Audio/Plug-Ins/VST3/" & productName & ".vst3' '/Applications/" & productName & ".app' '/Library/Application Support/Studio 87/" & productName & "' '/Applications/Uninstall " & productName & ".app'; "
+set cmds to "rm -rf '/Library/Audio/Plug-Ins/VST3/" & productName & ".vst3' '/Library/Audio/Plug-Ins/CLAP/" & productName & ".clap' '/Applications/" & productName & ".app' '/Library/Application Support/Studio 87/" & productName & "' '/Applications/Uninstall " & productName & ".app'; "
 set cmds to cmds & "rmdir '/Library/Application Support/Studio 87' 2>/dev/null; for p in $(pkgutil --pkgs | grep '^io.github.speakingcolors.ultranovacontroller'); do pkgutil --forget $p; done"
 do shell script cmds with administrator privileges
 -- standalone app settings (audio device choice only); exact file name unverified, removed if present

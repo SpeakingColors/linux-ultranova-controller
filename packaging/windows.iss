@@ -1,6 +1,6 @@
 ; Windows installer + uninstaller (Inno Setup). Called as: ISCC /DName=UltraNovaController "/DProduct=UltraNova Controller" /DVersion=0.1.0 packaging/windows.iss
 ; Files are staged in ..\stage by the release workflow. Works offline.
-; The uninstaller removes everything it installed. Your saved presets (%APPDATA%\Studio 87\UltraNovaController) are kept
+; The uninstaller removes everything it installed. Your saved presets (%APPDATA%\Studio 87\UltraNova Controller) are kept
 ; unless you answer Yes when it asks. A silent uninstall (/SILENT, /VERYSILENT) always keeps them.
 [Setup]
 AppName={#Product}
@@ -48,7 +48,7 @@ var
   presets, vendor: String;
 begin
   if CurUninstallStep <> usPostUninstall then exit;
-  presets := ExpandConstant('{userappdata}\Studio 87\{#Name}');
+  presets := ExpandConstant('{userappdata}\Studio 87\{#Product}');
   vendor := ExpandConstant('{userappdata}\Studio 87');
   if DirExists(presets) and (not UninstallSilent) then
     if MsgBox('Also delete your saved {#Product} presets?' + #13#10 + #13#10 + presets + #13#10 + #13#10 +

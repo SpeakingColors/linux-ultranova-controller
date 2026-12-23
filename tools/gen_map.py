@@ -75,5 +75,19 @@ for msb, lsb, g, n, kind, lo, hi, src in rows:
     seen.add(key)
     q = '"%s"' % n if "," in n else n
     out.append("nrpn_%d_%d,%s,%s,%s,%d,%d,%d,%d,%d,%s,0" % (msb, lsb, g, q, kind, msb, lsb, lo, hi, DEFAULTS.get(key, 0), src))
+# Top values of the lists in Novation's user guide ("guide"), checked against 384 real patches: none goes higher.
+TOP = {"cc_3": 4, "cc_12": 1, "cc_14": 3, "cc_17": 120, "cc_19": 71, "cc_29": 71, "cc_41": 71, "cc_57": 3, "cc_60": 5, "cc_65": 6, "cc_81": 6, "cc_68": 13, "cc_82": 13, "cc_89": 35,
+       "nrpn_0_97": 7, "nrpn_1_0": 6, "nrpn_1_3": 6, "nrpn_1_18": 5, "nrpn_1_21": 5, "nrpn_1_50": 5, "nrpn_1_62": 7, "nrpn_1_65": 6, "nrpn_1_66": 32, "nrpn_1_67": 1, "nrpn_1_10": 12, "nrpn_1_16": 12}
+for l in range(3): TOP["nrpn_0_%d" % (70 + 9 * l)] = 36; TOP["nrpn_0_%d" % (71 + 9 * l)] = 120; TOP["nrpn_0_%d" % (75 + 9 * l)] = 35; TOP["nrpn_0_%d" % (77 + 9 * l)] = 35
+for s in range(5): TOP["nrpn_0_%d" % (99 + s)] = 14
+for c in range(4): TOP["nrpn_1_%d" % (24 + 6 * c)] = 1; TOP["nrpn_1_%d" % (26 + 6 * c)] = 35
+for k in range(20):
+    b = (1, 83 + 5 * k) if k < 9 else (2, 5 * (k - 9))
+    TOP["nrpn_%d_%d" % b] = TOP["nrpn_%d_%d" % (b[0], b[1] + 1)] = 17; TOP["nrpn_%d_%d" % (b[0], b[1] + 2)] = 8; TOP["nrpn_%d_%d" % (b[0], b[1] + 4)] = 64
+for n, line in enumerate(out):
+    f = line.rsplit(",", 5)   # head, min, max, default, range source, hw
+    k = line.split(",", 1)[0]
+    if k in TOP: out[n] = ",".join([f[0], f[1], str(TOP[k]), f[3], "guide", f[5]])
+    if k == "cc_9": out[n] = ",".join([f[0], "52", "76", "64", "guide", f[5]])   # pre-glide: -12 to +12 semitones
 open(path, "w").write("\n".join(out) + "\n")
 print("wrote %d CC lines + %d NRPN lines" % (len(keep) - 1, len(rows)))
