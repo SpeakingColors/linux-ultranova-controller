@@ -107,7 +107,8 @@ jobs:
           mkdir -p root/vst3 root/app root/doc
           osacompile -o "root/app/Uninstall $PRODUCT.app" packaging/macos-uninstall.applescript
           cp -R "$v" root/vst3/; mkdir -p root/clap; cp -R "$(find build -name "*.clap" | head -1)" root/clap/; cp -R "$a" root/app/; cp manual/*.pdf "root/doc/$NAME-manual.pdf"
-          codesign --force --deep -s - "root/vst3/$(basename "$v")"; codesign --force --deep -s - "root/app/$(basename "$a")"
+          for f in "root/vst3/$(basename "$v")/Contents/MacOS/"* root/clap/*.clap/Contents/MacOS/* "root/app/$(basename "$a")/Contents/MacOS/"*; do strip -x "$f"; done; du -sh root/*   # no debug names in the download
+          codesign --force --deep -s - root/clap/*.clap; codesign --force --deep -s - "root/vst3/$(basename "$v")"; codesign --force --deep -s - "root/app/$(basename "$a")"
           pkgbuild --root root/vst3 --identifier "$id.vst3" --version "$ver" --install-location "/Library/Audio/Plug-Ins/VST3" vst3.pkg
           pkgbuild --root root/clap --identifier "$id.clap" --version "$ver" --install-location "/Library/Audio/Plug-Ins/CLAP" clap.pkg
           pkgbuild --root root/app --identifier "$id.app" --version "$ver" --install-location "/Applications" app.pkg
@@ -130,6 +131,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 4
           v=$(dirname "$(find build -type d -name Contents -path "*.vst3/Contents" | head -1)"); echo "VST3: $v"
+          find build \( -name "*.so" -path "*.vst3/*" -o -name "*.clap" -type f \) -exec strip {} \;
           mkdir -p out && tar -C "$(dirname "$v")" -czf "out/$NAME-linux-vst3.tar.gz" "$(basename "$v")"
           c=$(find build -name "*.clap" | head -1); tar -C "$(dirname "$c")" -czf "out/$NAME-linux-clap.tar.gz" "$(basename "$c")"
       - uses: actions/upload-artifact@v4

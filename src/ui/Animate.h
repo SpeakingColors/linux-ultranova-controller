@@ -26,7 +26,7 @@ inline const std::vector<TweakItem>& tweakList()
         nr("FXFedbck", "Effects", 0, 98); nr("Dst1Lvl", "Effects", 1, 2); nr("Dst2Lvl", "Effects", 1, 5);
         for (int d = 0; d < 2; ++d) { const auto n = "Dly" + juce::String(d + 1); nr(n + "Time", "Delay", 1, 6 + 6 * d); nr(n + "Sync", "Delay", 1, 7 + 6 * d); nr(n + "Fbck", "Delay", 1, 8 + 6 * d); nr(n + "Slew", "Delay", 1, 11 + 6 * d); }
         for (int c = 0; c < 4; ++c) { const auto n = "Ch" + juce::String(c + 1); nr(n + "Rate", "Chorus / Phaser", 1, 25 + 6 * c); nr(n + "Fbck", "Chorus / Phaser", 1, 27 + 6 * c); nr(n + "Depth", "Chorus / Phaser", 1, 28 + 6 * c); nr(n + "Delay", "Chorus / Phaser", 1, 29 + 6 * c); }
-        nr("GtSlew", "Gator and Arp", 1, 52); nr("GtDecay", "Gator and Arp", 1, 53); nr("GtL/RDel", "Gator and Arp", 1, 54); nr("ArpGTime", "Gator and Arp", 1, 64); v.push_back({ "ArpSwing", "Gator and Arp", "" });   // no controller in the maker's list
+        nr("GtSlew", "Gator and Arp", 1, 52); nr("GtDecay", "Gator and Arp", 1, 53); nr("GtL/RDel", "Gator and Arp", 1, 54); nr("ArpGTime", "Gator and Arp", 1, 64); nr("ArpSwing", "Gator and Arp", 1, 68);
        
         for (int k = 0; k < 20; ++k) nr("M" + juce::String(k + 1) + "Depth", "Modulation depth", k < 9 ? 1 : 2, k < 9 ? 86 + 5 * k : 5 * (k - 9) + 3);
         return v;

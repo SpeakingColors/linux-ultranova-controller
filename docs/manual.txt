@@ -9,7 +9,7 @@ UltraNova Controller is a plugin (VST3 and CLAP) and an app for the Novation Ult
 - Press Save to keep the sound in the synth. Memory Protect on the synth must be Off for that.
 
 # Honest status
-- The map has 482 entries, written from Novation's MIDI document. The lists (waveforms, noise, arpeggiator modes, modulation sources and so on) follow Novation's user guide and were compared with 384 real UltraNova patches: no value falls outside a list, and the ones that can be cross-checked (LFO sources, effect amounts, start phase) match.
+- The map has 484 entries, written from Novation's MIDI document. The lists (waveforms, noise, arpeggiator modes, modulation sources and so on) follow Novation's user guide and were compared with 384 real UltraNova patches: no value falls outside a list, and the ones that can be cross-checked (LFO sources, effect amounts, start phase) match.
 - Confirmed on a real UltraNova: reading the current sound, reading banks, storing patches and banks, the connection from inside a DAW and the oscillator controls. The other controls are tested against a simulated synth only.
 - The UltraNova has no MPE: its aftertouch is one value for all notes, and it plays one sound on one MIDI channel. The plugin accepts notes from an MPE keyboard, but bend and pressure act on all notes together.
 - Unison: the synth itself gets quieter when you add voices. The plugin sends only the voice number and nothing else; raise the oscillator levels or Output if you want the loudness back.

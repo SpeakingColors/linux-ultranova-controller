@@ -25,6 +25,7 @@ juce::String valueWord(const juce::String& id, const juce::String& name, int v)
     if (id == "cc_57") return pick(noiseNames());
     if (id == "cc_17" || name.endsWith("Phase Offset")) return pick(phaseNames());
     if (id == "cc_18") return v == 0 ? juce::String("Off") : pick(noteNames());
+    if (is({ "cc_58", "cc_59" })) return (v > 64 ? "+" : "") + juce::String(v - 64) + " dB";
     if (is({ "cc_65", "cc_81", "nrpn_1_0", "nrpn_1_3" })) return pick(driveNames());
     if (is({ "cc_68", "cc_82" })) return v < 14 ? juce::String(filterType(v).name) : juce::String(v);
     if (id == "nrpn_1_65") return pick(arpNames());

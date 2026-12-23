@@ -40,7 +40,7 @@ for d in range(4):
 for i, n in enumerate(["Packed Data (bits 2 Latch, 1 KeySync, 0 On)", "Rate Sync", "Mode", "Level", "Edge Slew", "Decay", "Delay"]): add(1, 48 + i, "Gator", "Gator " + n)
 for i, n in enumerate(["Packed Data (bits 1 SibType, 0 On)", "Balance", "Width", "Sibilance", "Spectrum Shift", "Spectrum Magnify"]): add(1, 55 + i, "Vocoder", "Vocoder " + n)
 add(1, 61, "Arpeggiator", "Arpeggiator Packed Data (bits 6-5 OutputMode, 2 Latch, 1 KeySync, 0 On)")
-for lsb, n in [(62, "Octaves"), (63, "Rate Sync"), (64, "Gate Time"), (65, "Mode"), (66, "Pattern"), (67, "Velocity"), (69, "Sequence"), (70, "Quantise")]: add(1, lsb, "Arpeggiator", "Arpeggiator " + n)
+for lsb, n in [(62, "Octaves"), (63, "Rate Sync"), (64, "Gate Time"), (65, "Mode"), (66, "Pattern"), (67, "Velocity"), (68, "Swing"), (69, "Sequence"), (70, "Quantise")]: add(1, lsb, "Arpeggiator", "Arpeggiator " + n)
 add(1, 78, "Chord", "Chord Transpose")   # 1:79 Chord Spare is not exposed
 add(1, 80, "Mod matrix", "ModMatrix Velocity Slew Rate"); add(1, 81, "Mod matrix", "ModMatrix Touch Slew Rate"); add(1, 82, "Mod matrix", "ModMatrix Select")
 MM = ["Source1", "Source2", "Touch Enable", "Depth", "Destination"]
@@ -88,6 +88,8 @@ for n, line in enumerate(out):
     f = line.rsplit(",", 5)   # head, min, max, default, range source, hw
     k = line.split(",", 1)[0]
     if k in TOP: out[n] = ",".join([f[0], f[1], str(TOP[k]), f[3], "guide", f[5]])
+    if k == "nrpn_1_68": out[n] = ",".join([f[0], "0", "99", "50", "mininova chart", f[5]])   # missing in the UltraNova document; Novation's MiniNova chart has it, and byte 324 of real UltraNova patches holds its usual value 50
+    if k in ("cc_58", "cc_59", "nrpn_1_2", "nrpn_1_5"): out[n] = ",".join([f[0], "52", "82", "64", "mininova chart", f[5]])   # -12 to +18 dB
     if k == "cc_9": out[n] = ",".join([f[0], "52", "76", "64", "guide", f[5]])   # pre-glide: -12 to +12 semitones
 open(path, "w").write("\n".join(out) + "\n")
 print("wrote %d CC lines + %d NRPN lines" % (len(keep) - 1, len(rows)))

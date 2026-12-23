@@ -4,6 +4,7 @@ For every page it writes assets/ui/<page>.png (the artwork at 2x, with the live 
 assets/ui/<page>.json (where the live controls sit). The plugin draws knobs and values on top, so the
 real window looks like the mockup. Needs: pip install playwright, and the fonts in assets/fonts.
 Run: python3 tools/export_mockup.py"""
+import subprocess
 import json, os, sys
 from playwright.sync_api import sync_playwright
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -124,6 +125,7 @@ with sync_playwright() as p:
         pg.add_style_tag(content=HIDE_TEXT); pg.wait_for_timeout(200)
         el = pg.query_selector("x-dc > :last-child")
         el.screenshot(path=os.path.join(root, "assets/ui/%s.png" % key))
+        png = os.path.join(root, "assets/ui/%s.png" % key); subprocess.run(["convert", png, "-sampling-factor", "4:4:4", "-quality", "94", png[:-3] + "jpg"], check=True); os.remove(png)   # 4 times smaller, no visible difference
         json.dump(info, open(os.path.join(root, "assets/ui/%s.json" % key), "w"), indent=1)
         print(key, info["w"], info["h"], len(info["knobs"]), "knobs", len(info["runs"]), "text runs", len(info["dials"]), "dials")
     b.close()

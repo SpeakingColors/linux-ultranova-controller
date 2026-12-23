@@ -161,6 +161,10 @@ function setupAnim(){
   pick('Up',['Up','Down','Up-Down 1','Up-Down 2','Played','Random','Chord'],'Arpeggiator mode');
   pick('High Pass',['High Pass','Noise'],'Vocoder sibilance type');
   pick('16th',['1/32','1/16','1/8','1/4','1/2','1/1'],'Arpeggiator rate');
+  var gt=leaf('Gate Time')[0], sec=gt&&gt.closest('section'); if(sec){sec.style.position='relative'; var w=document.createElement('div'); w.style.cssText='position:absolute;left:150px;top:92px;display:flex;gap:4px;align-items:center;font-size:9px;color:#A9AFBA';
+    w.innerHTML='Swing <span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:18px;border-radius:2px;background:#0E0F12;border:1px solid #3B3E45;color:#DCE3F0;font-size:10px;cursor:ns-resize">50</span>'; sec.appendChild(w); var sb=w.querySelector('span'),sv=50; sb.title='Arpeggiator swing: drag up or down, wheel, double click resets';
+    sb.addEventListener('mousedown',function(e){e.preventDefault();var y=e.clientY,s0=sv;function mv(q){sv=Math.max(1,Math.min(99,s0+Math.round((y-q.clientY)/2)));sb.textContent=sv;}function up(){removeEventListener('mousemove',mv);removeEventListener('mouseup',up);}addEventListener('mousemove',mv);addEventListener('mouseup',up);});
+    sb.addEventListener('wheel',function(e){e.preventDefault();sv=Math.max(1,Math.min(99,sv+(e.deltaY<0?1:-1)));sb.textContent=sv;});sb.addEventListener('dblclick',function(){sv=50;sb.textContent=sv;});}
   var lt=leaf('Latch')[0]; if(lt&&lt.parentElement){var pill=lt.parentElement.firstElementChild; if(pill&&pill!==lt){var lon=false;pill.style.cursor='pointer';pill.title='Latch: click to switch';pill.addEventListener('click',function(){lon=!lon;pill.style.background=lon?'#7EE3E8':'';pill.style.boxShadow=lon?'0 0 6px #7EE3E8':'';});}}
   var oc=leaf('1')[0]; [].slice.call(document.querySelectorAll('span,div')).filter(function(e){return e.children.length===0&&e.textContent.trim()==='1'&&e.previousElementSibling==null;}).forEach(function(e){});
 }

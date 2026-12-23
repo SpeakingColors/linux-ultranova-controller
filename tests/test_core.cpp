@@ -91,12 +91,12 @@ static void map_tests(const std::vector<Param>& ps)
 {
     int cc_n = 0, nr = 0, n14 = 0, pr = 0, gl = 0; for (auto& p : ps) { cc_n += p.kind == Kind::CC; nr += p.kind == Kind::NRPN; n14 += p.kind == Kind::NRPN14; pr += p.kind == Kind::Pair; gl += p.isGlobal(); }
     std::printf("map: %zu entries (%d CC, %d NRPN, %d NRPN 14 bit, %d pair, %d global)\n", ps.size(), cc_n, nr, n14, pr, gl);
-    CHECK(cc_n == 107); CHECK(nr == 374); CHECK(n14 == 1); CHECK(gl == 32);
+    CHECK(cc_n == 108); CHECK(nr == 375); CHECK(n14 == 1); CHECK(gl == 32);
     // spot checks against the addresses printed in the source (typed here independently of tools/gen_map.py)
     struct K { int m, l; const char* has; int lo, hi; };
     const K ks[] = { {0, 0, "FiltEnv Velocity", 0, 127}, {0, 1, "FiltEnv Attack", 0, 127}, {0, 13, "FiltEnv Touch Trigger", 0, 127}, {0, 14, "Env3 Delay", 0, 127},
         {0, 69, "Env6 Touch Trigger", 0, 127}, {0, 70, "Lfo1 Waveform", 0, 36}, {0, 78, "Lfo1 Packed", 0, 127}, {0, 96, "Lfo3 Packed", 0, 127}, {0, 99, "Fx Slot1 Effect", 0, 14},
-        {0, 104, "Bass EQ Frequency", 0, 127}, {0, 121, "Compress2 Auto-Gain", 0, 127}, {1, 0, "Distort1 Type", 0, 6}, {1, 5, "Distort2 Output", 0, 127},
+        {0, 104, "Bass EQ Frequency", 0, 127}, {0, 121, "Compress2 Auto-Gain", 0, 127}, {1, 0, "Distort1 Type", 0, 6}, {1, 5, "Distort2 Output", 52, 82},
         {1, 6, "Delay1 Time", 0, 127}, {1, 17, "Delay2 Slew", 0, 127}, {1, 24, "Phaser/Chorus1 Type", 0, 1}, {1, 47, "Phaser/Chorus4 Delay", 0, 127},
         {1, 48, "Gator Packed", 0, 127}, {1, 54, "Gator Delay", 0, 127}, {1, 55, "Vocoder Packed", 0, 127}, {1, 60, "Vocoder Spectrum Magnify", 0, 127},
         {1, 61, "Arpeggiator Packed", 0, 127}, {1, 70, "Arpeggiator Quantise", 0, 127}, {1, 78, "Chord Transpose", 0, 127}, {1, 80, "ModMatrix Velocity Slew", 0, 127},
@@ -108,7 +108,8 @@ static void map_tests(const std::vector<Param>& ps)
     for (auto& k : ks) { auto* p = findNrpn(ps, k.m, k.l); CHECK(p && p->name.find(k.has) != std::string::npos && p->minV == k.lo && p->maxV == k.hi); if (!p) std::printf("  missing NRPN %d:%d (%s)\n", k.m, k.l, k.has); }
     // addresses the source lists as spare or packed specials must NOT be exposed
     for (int l : { 122, 123, 124, 125, 126, 127 }) CHECK(!findNrpn(ps, 0, l));
-    CHECK(!findNrpn(ps, 1, 68)); CHECK(!findNrpn(ps, 1, 79)); for (int l = 55; l <= 62; ++l) CHECK(!findNrpn(ps, 2, l));
+    { auto* p = findNrpn(ps, 1, 68); CHECK(p && p->maxV == 99 && p->defV == 50); }   // swing: from the MiniNova chart and real UltraNova patches
+    CHECK(!findNrpn(ps, 1, 79)); for (int l = 55; l <= 62; ++l) CHECK(!findNrpn(ps, 2, l));
     for (int l : { 1, 5, 10, 12, 13, 20, 27, 45, 127 }) CHECK(!findNrpn(ps, 64, l)); CHECK(!findNrpn(ps, 65, 0));
     // mod matrix: 20 slots of 5, consecutive addresses, names match the slot
     for (int k = 1; k <= 20; ++k)
@@ -228,8 +229,8 @@ int main(int argc, char** argv)
         std::ifstream f(argv[1]); std::stringstream ss; ss << f.rdbuf(); auto real = parseMap(ss.str());
         for (auto& er : real.errors) std::printf("map error: %s\n", er.c_str());
         CHECK(real.errors.empty()); CHECK(real.params.size() > 400);
-        // CC 58 is not in Novation's list (the list prints CC 57 twice); it must stay labelled UNVERIFIED
-        for (auto& p : real.params) if (p.kind == Kind::CC && p.a == 58) CHECK(p.name.find("UNVERIFIED") != std::string::npos);
+        // CC 58: the UltraNova list prints CC 57 twice; the MiniNova chart prints 58 for the Pre-FX level
+        for (auto& p : real.params) if (p.kind == Kind::CC && p.a == 58) CHECK(p.minV == 52 && p.maxV == 82 && p.defV == 64);
         map_tests(real.params); sim_roundtrip(real.params); outbox_tests(real.params); fuzz(real.params);
         int hw = 0; for (auto& p : real.params) hw += p.hwVerified; std::printf("verified on hardware: %d of %zu\n", hw, real.params.size());
     }

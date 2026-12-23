@@ -1,6 +1,11 @@
-**UltraNova Controller v0.8.1**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.2**, for the Novation UltraNova: VST3, CLAP and standalone app.
 
-**Fixed: lists that had wrong names or missing choices** (now as in Novation's user guide, compared with 384 real patches)
+**New in 0.8.2**
+- Arpeggiator swing (Effects page). The UltraNova document leaves it out; the number comes from Novation's MiniNova chart and fits real UltraNova patches. Not yet confirmed on the synth.
+- Effects send (pre-FX level) can now be automated like every other control.
+- Much smaller download.
+
+**Fixed in 0.8.1: lists that had wrong names or missing choices** (now as in Novation's user guide, compared with 384 real patches)
 - Modulation sources: the LFO entries were in the wrong order, so choosing Lfo1+/- picked another one.
 - Waveforms: all 72 (34 waves, 36 wavetables, 2 audio inputs). Before, most numbers showed the wrong name.
 - Portamento mode was the wrong way round. Noise types, arpeggiator modes and octaves (now 1 to 8), start phase (now every 3 degrees) and fixed note (now any note) are right.

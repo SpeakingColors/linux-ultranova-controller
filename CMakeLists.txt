@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraNovaController VERSION 0.8.1 LANGUAGES C CXX)
+project(UltraNovaController VERSION 0.8.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -20,7 +20,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
     FetchContent_Declare(clap_juce GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
     FetchContent_MakeAvailable(clap_juce)
 
-    file(GLOB UI_ASSETS ${CMAKE_SOURCE_DIR}/assets/ui/*.png ${CMAKE_SOURCE_DIR}/assets/ui/*.json ${CMAKE_SOURCE_DIR}/assets/fonts/*.ttf)
+    file(GLOB UI_ASSETS ${CMAKE_SOURCE_DIR}/assets/ui/*.jpg ${CMAKE_SOURCE_DIR}/assets/ui/*.json ${CMAKE_SOURCE_DIR}/assets/fonts/*.ttf)
     juce_add_binary_data(UltraNovaControllerData SOURCES map/params.csv ${UI_ASSETS})
     set_target_properties(UltraNovaControllerData PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

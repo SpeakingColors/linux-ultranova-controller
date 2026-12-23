@@ -19,6 +19,7 @@ modules:
       - git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git third_party/JUCE
       - cmake -S . -B _b -G Ninja -DCMAKE_BUILD_TYPE=Release
       - cmake --build _b --parallel 2 --target UltraNovaController_VST3 UltraNovaController_CLAP
+      - find _b \( -name '*.so' -path '*.vst3/*' -o -name '*.clap' -type f \) -exec strip {} \;
       - mkdir -p /app/extensions/Plugins/UltraNovaController/vst3
       - cp -r "$(find _b -type d -name '*.vst3' | head -1)" /app/extensions/Plugins/UltraNovaController/vst3/
       - mkdir -p /app/extensions/Plugins/UltraNovaController/clap

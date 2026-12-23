@@ -6,11 +6,12 @@ Source tag for every CC and NRPN number on this page: official: Novation "UltraN
 
 - **documented**: the address and name are printed in the Novation document above. This is the status of every CC and NRPN row below and in `map/params.csv`.
 - **captured**: seen in a capture from the owner's device. Nothing in this repository is captured yet except the patch dump layout at the end of this file.
-- **untested**: not tried on real hardware. Every row of the map is untested (`hw` is 0 for all 482 entries in `map/params.csv`), and value ranges are assumed 0 to 127 unless `range_src` says `manual`.
+- **untested**: not tried on real hardware. Every row of the map is untested (`hw` is 0 for all 484 entries in `map/params.csv`), and value ranges are assumed 0 to 127 unless `range_src` says `manual`.
 
 ## Source quirks
 
-- CC 57 is printed twice: "Noise Type" and "Pre-FX Level". CC 58 is absent and CC 59 is "Post-FX Level". Re-read in the official PDF on 2026-11-19: the duplicate is in the document itself. CC 58 is a guess, so the plugin no longer maps it: the Pre-FX Level knob is drawn disabled and nothing is sent for it until the number is captured from a real UltraNova.
+- CC 57 is printed twice: "Noise Type" and "Pre-FX Level". CC 58 is absent and CC 59 is "Post-FX Level". Re-read in the official PDF on 2026-11-19: the duplicate is in the document itself. Novation's "MiniNova Extended CC & NRPN Map" (a sister synth) prints CC 58 for the Pre-FX Level, and byte 83 of real UltraNova patches holds that level, so the plugin uses CC 58. Still to be confirmed on a real UltraNova.
+- NRPN 1:68 is missing between Velocity (1:67) and Sequence (1:69). The MiniNova map prints 1:68 as Arp Swing (1 to 99), and byte 324 of 127 out of 384 real UltraNova patches holds 50, the usual swing value. The plugin uses it as the arpeggiator swing. Still to be confirmed on a real UltraNova.
 - CC 11 is listed as expression. CC 118 and 119 are free.
 - Typos in the source: "Outut" (Distort2 Output Level), "Sustain Rate" naming repeats per envelope.
 

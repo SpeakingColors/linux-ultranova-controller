@@ -101,7 +101,8 @@ cc_54,CC map,Osc13 Ringmod Mix Level,cc,54,0,0,127,0,assumed,0
 cc_55,CC map,Osc23 Ringmod Mix Level,cc,55,0,0,127,0,assumed,0
 cc_56,CC map,Noise Mix Level,cc,56,0,0,127,0,assumed,0
 cc_57,CC map,Noise Type,cc,57,0,0,3,0,guide,0
-cc_59,CC map,Post-FX Level,cc,59,0,0,127,0,assumed,0
+cc_58,CC map,Pre-FX Level,cc,58,0,52,82,64,mininova chart,0
+cc_59,CC map,Post-FX Level,cc,59,0,52,82,64,mininova chart,0
 cc_60,CC map,Filter Configuration,cc,60,0,0,5,0,guide,0
 cc_61,CC map,Filter Balance,cc,61,0,0,127,0,assumed,0
 cc_62,CC map,Filter Packed Data,cc,62,0,0,127,0,assumed,0
@@ -230,10 +231,10 @@ nrpn_0_120,Compressor 2,Compress2 Hold,nrpn,0,120,0,127,0,assumed,0
 nrpn_0_121,Compressor 2,Compress2 Auto-Gain,nrpn,0,121,0,127,0,assumed,0
 nrpn_1_0,Distortion,Distort1 Type,nrpn,1,0,0,6,0,guide,0
 nrpn_1_1,Distortion,Distort1 Compensation,nrpn,1,1,0,127,0,assumed,0
-nrpn_1_2,Distortion,Distort1 Output Level,nrpn,1,2,0,127,0,assumed,0
+nrpn_1_2,Distortion,Distort1 Output Level,nrpn,1,2,52,82,64,mininova chart,0
 nrpn_1_3,Distortion,Distort2 Type,nrpn,1,3,0,6,0,guide,0
 nrpn_1_4,Distortion,Distort2 Compensation,nrpn,1,4,0,127,0,assumed,0
-nrpn_1_5,Distortion,Distort2 Output Level,nrpn,1,5,0,127,0,assumed,0
+nrpn_1_5,Distortion,Distort2 Output Level,nrpn,1,5,52,82,64,mininova chart,0
 nrpn_1_6,Delay,Delay1 Time,nrpn,1,6,0,127,0,assumed,0
 nrpn_1_7,Delay,Delay1 Sync Time,nrpn,1,7,0,127,0,assumed,0
 nrpn_1_8,Delay,Delay1 Feedback,nrpn,1,8,0,127,0,assumed,0
@@ -296,6 +297,7 @@ nrpn_1_64,Arpeggiator,Arpeggiator Gate Time,nrpn,1,64,0,127,0,assumed,0
 nrpn_1_65,Arpeggiator,Arpeggiator Mode,nrpn,1,65,0,6,0,guide,0
 nrpn_1_66,Arpeggiator,Arpeggiator Pattern,nrpn,1,66,0,32,0,guide,0
 nrpn_1_67,Arpeggiator,Arpeggiator Velocity,nrpn,1,67,0,1,0,guide,0
+nrpn_1_68,Arpeggiator,Arpeggiator Swing,nrpn,1,68,0,99,50,mininova chart,0
 nrpn_1_69,Arpeggiator,Arpeggiator Sequence,nrpn,1,69,0,127,0,assumed,0
 nrpn_1_70,Arpeggiator,Arpeggiator Quantise,nrpn,1,70,0,127,0,assumed,0
 nrpn_1_78,Chord,Chord Transpose,nrpn,1,78,0,127,0,assumed,0
