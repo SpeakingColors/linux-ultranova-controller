@@ -18,4 +18,4 @@
 - The UltraNova has no MPE.
 - Early build: back up your banks first (Librarian, right-click a bank).
 
-One zip: Windows installer, Linux Flatpak and plain VST3, PDF manual, INSTALL.txt. The windows/ and linux/ folders say what to do. Works offline. Free and open source (AGPL-3.0). Not affiliated with Novation.
+One zip: Windows installer, macOS installer, Linux Flatpak and plain VST3, PDF manual, INSTALL.txt. The windows/, macos/ and linux/ folders say what to do. Works offline. Free and open source (AGPL-3.0). Not affiliated with Novation.
