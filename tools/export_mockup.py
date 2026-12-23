@@ -106,7 +106,10 @@ TEXTJS = r"""(key) => {
     const c = sp.nextElementSibling; if (!c) return; const r = a.getBoundingClientRect(); navRows.push({ label: t, x: +(r.left - rb.left).toFixed(1), y: +(r.top - rb.top).toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) }); c.style.visibility = 'hidden'; });
   // New and Save go last, so the numbers of the other texts stay what they were
   const late = runs.filter(r => r.x < 330 && r.y < 90 && ['New', 'Save'].includes(r.t)); late.forEach(r => { runs.splice(runs.indexOf(r), 1); runs.push(r); });
-  return { navRows, runs, dials, navIcons, navBars, faders, bars, env, filterDials, lfoWins, routeTiles, matrixRows };
+  // Anything marked data-live is drawn by the plugin; the art only keeps the place
+  const live = {}; document.querySelectorAll('[data-live]').forEach(e => { const r = e.getBoundingClientRect(); live[e.getAttribute('data-live')] = { x: +(r.left - rb.left).toFixed(1), y: +(r.top - rb.top).toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) }; e.style.visibility = 'hidden'; });
+  if (key === 'mod') root.querySelectorAll('div[style*="outline: 1px solid"]').forEach(e => { e.style.outline = 'none'; });
+  return { live, navRows, runs, dials, navIcons, navBars, faders, bars, env, filterDials, lfoWins, routeTiles, matrixRows };
 }"""
 HIDE_TEXT = "*{color:transparent !important;text-shadow:none !important;-webkit-text-fill-color:transparent !important} svg text{display:none !important}"
 
@@ -117,7 +120,7 @@ with sync_playwright() as p:
         pg.goto("file://%s/docs/mockups/%s.dc.html?nostrip" % (root, name)); pg.add_style_tag(content=FONTS)
         pg.wait_for_timeout(1500); pg.evaluate("document.fonts.ready"); pg.wait_for_timeout(500)
         info = pg.evaluate(JS, [760, 1348])
-        tx = pg.evaluate(TEXTJS, key); info["runs"] = tx["runs"]; info["navRows"] = tx["navRows"]; info["dials"] = tx["dials"]; info["navIcons"] = tx["navIcons"]; info["navBars"] = tx["navBars"]; info["faders"] = tx["faders"]; info["bars"] = tx["bars"]; info["env"] = tx["env"]; info["filterDials"] = tx["filterDials"]; info["lfoWins"] = tx["lfoWins"]; info["routeTiles"] = tx["routeTiles"]; info["matrixRows"] = tx["matrixRows"]
+        tx = pg.evaluate(TEXTJS, key); info["runs"] = tx["runs"]; info["navRows"] = tx["navRows"]; info["live"] = tx["live"]; info["dials"] = tx["dials"]; info["navIcons"] = tx["navIcons"]; info["navBars"] = tx["navBars"]; info["faders"] = tx["faders"]; info["bars"] = tx["bars"]; info["env"] = tx["env"]; info["filterDials"] = tx["filterDials"]; info["lfoWins"] = tx["lfoWins"]; info["routeTiles"] = tx["routeTiles"]; info["matrixRows"] = tx["matrixRows"]
         pg.add_style_tag(content=HIDE_TEXT); pg.wait_for_timeout(200)
         el = pg.query_selector("x-dc > :last-child")
         el.screenshot(path=os.path.join(root, "assets/ui/%s.png" % key))

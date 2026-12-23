@@ -59,6 +59,8 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - Send to Librarian grabs the current sound; Launch Librarian opens the Librarian page. Last Parameter shows the control that moved last, on the synth or on the screen.
 - Animate page: the blue boxes choose what each of the 8 tweak knobs controls (it belongs to the sound: press Save to keep it), and the knobs below control it. The two rows of pads show and choose which envelopes and modulation slots react to touching a knob.
 - Sound box at the bottom: the number is the delay added to bring the synth's USB sound into the DAW. Listen to the USB sound or to the cables, not both at once. A smaller audio buffer in the DAW shortens the wait.
+- Modulation page: the small tabs choose LFO 1 to 3 and envelope 3 to 6; the buttons under the list show slots 1-8, 9-16 and 13-20. Click a slot number to edit that slot in large on the left. White numbers are in use.
+- Effects page: click a slot, choose its effect, and the knobs show the settings of that effect. The Gator adds its 16 steps for left and right: drag to draw them.
 - Gear button: MIDI channels, Send all, and every control in pages with search and groups.
 
 # Window
