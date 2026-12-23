@@ -56,7 +56,7 @@ jobs:
       - name: Stage files
         run: |
           mkdir -p stage/vst3
-          v=$(find build -type d -name "*.vst3" | head -1); echo "VST3: $v"
+          v=$(dirname "$(find build -type d -name Contents -path "*.vst3/Contents" | head -1)"); echo "VST3: $v"
           cp -r "$v"/. "stage/vst3/"
           mkdir -p stage/clap; cp "$(find build -name "*.clap" | head -1)" stage/clap/
           exe=$(find build -name "*.exe" -path "*Standalone*" | head -1); echo "EXE: $exe"
@@ -68,6 +68,15 @@ jobs:
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$iscc" ] || { choco install innosetup -y --no-progress; }
           "$iscc" "//DName=$NAME" "//DProduct=$PRODUCT" "//DVersion=$ver" packaging/windows.iss
+      - name: Install it and look (a release without the plugin inside must never go out)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem Output\*.exe)[0].FullName
+          Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          $v = "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\x86_64-win\$env:PRODUCT.vst3"; $c = "$env:CommonProgramFiles\CLAP\$env:PRODUCT.clap"; $e = "$env:ProgramFiles\Studio 87\$env:PRODUCT\$env:PRODUCT.exe"
+          foreach ($f in $v, $c, $e) { if (-not (Test-Path $f) -or (Get-Item $f).Length -lt 1000000) { Write-Output "::error::missing after install: $f"; exit 1 }; Write-Output "$f $((Get-Item $f).Length)" }
+          $info = Get-Content "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\Resources\moduleinfo.json" -Raw; Write-Output $info
+          $tag = "$env:TAGIN".TrimStart('v'); if ($tag -and $info -notmatch [regex]::Escape("`"Version`": `"$tag`"")) { Write-Output "::error::installed plugin is not version $tag"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -93,7 +102,7 @@ jobs:
         run: |
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; case "$ver" in [0-9]*) ;; *) ver=0.0.1;; esac
           id="io.github.speakingcolors.$(echo "$NAME" | tr 'A-Z' 'a-z')"
-          v=$(find build -type d -name "*.vst3" | head -1); a=$(find build -type d -name "*.app" | head -1)
+          v=$(dirname "$(find build -type d -name Contents -path "*.vst3/Contents" | head -1)"); a=$(find build -type d -name "*.app" | head -1)
           echo "VST3: $v  APP: $a"
           mkdir -p root/vst3 root/app root/doc
           osacompile -o "root/app/Uninstall $PRODUCT.app" packaging/macos-uninstall.applescript
@@ -120,7 +129,7 @@ jobs:
           git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git third_party/JUCE
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 4
-          v=$(find build -type d -name "*.vst3" | head -1); echo "VST3: $v"
+          v=$(dirname "$(find build -type d -name Contents -path "*.vst3/Contents" | head -1)"); echo "VST3: $v"
           mkdir -p out && tar -C "$(dirname "$v")" -czf "out/$NAME-linux-vst3.tar.gz" "$(basename "$v")"
           c=$(find build -name "*.clap" | head -1); tar -C "$(dirname "$c")" -czf "out/$NAME-linux-clap.tar.gz" "$(basename "$c")"
       - uses: actions/upload-artifact@v4
