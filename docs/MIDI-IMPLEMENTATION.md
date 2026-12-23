@@ -213,6 +213,6 @@ The request for the current sound is confirmed on a real UltraNova (2026-12-22).
 
 - Read the current sound: `F0 00 20 29 03 01 7F 40 21 00 00 00 00 F7`. Read a stored patch: `F0 00 20 29 03 01 7F 41 21 00 00 bb pp F7` (bank 1 to 4, patch 0 to 127). The expected answer is a patch dump; byte 7 is 00 for the edit buffer and 01 for a stored patch.
 - Try a patch: the same dump with byte 7 = 00 and bank and patch 0 goes to the edit buffer (temporary memory).
-- Store a patch: the same dump with byte 7 = 01, bit 0 of byte 8 set, byte 11 = bank 1 to 4 and byte 12 = slot. Tested on a simulated synth only. Novation's user guide says Protect (Global menu page 1) blocks writing patches.
+- Store a patch: the same dump with byte 7 = 01, bit 0 of byte 8 set, byte 11 = bank 1 to 4 and byte 12 = slot. Confirmed on a real UltraNova (2026-12-22, 128 patches, read back; the synth changed up to 8 bytes in each, not yet looked into). Novation's user guide says Protect (Global menu page 1) blocks writing patches.
 - A bank is read one patch at a time, each request only after the last answer, with one retry and a 2 second limit.
 - Novation SysEx that arrives is never passed on by the plugin.
