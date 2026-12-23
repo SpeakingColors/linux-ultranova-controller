@@ -14,11 +14,13 @@
 #include <catui/CatLookAndFeel.h>
 #include "LibraryView.h"
 #include "ParamsPage.h"
+#include "Strip.h"
 #include "catui/CatLookAndFeel.h"
 
 namespace unova
 {
-constexpr int kW = 1348, kH = 760;          // design size, the same for every page
+constexpr int kW = 1348, kPageH = 760, kStripY = 732;   // a page of the mockup; its last 28 px are covered by the strip on the right side
+constexpr int kH = 852;                                 // the whole window: page plus the strip with connection, level and keyboard
 constexpr int kDefaultW = 1348;
 constexpr int kCheek = 34;                  // wood cheek width in design pixels             // 100%
 
@@ -798,6 +800,8 @@ public:
     dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;   // the synth side of the Librarian
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;   // where the Librarian keeps its banks (saved with the plugin state)
     Content(juce::AudioProcessor& p) : proc(p) { setSize(kW, kH); setOpaque(true); startTimerHz(20); }
+    LinkHooks link; std::unique_ptr<Strip> strip; bool fresh = false;   // fresh: a new plugin without saved values shows the synth's sound, a saved project keeps its own
+    void makeStrip() { if (strip) return; strip = std::make_unique<Strip>(link, [](float px) { return makeFont(400, false, px); }, standalone); strip->setBounds(kCheek, kPageH, kW - 2 * kCheek, kH - kPageH); addAndMakeVisible(*strip); }
     ~Content() override { stopTimer(); knobs.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); }
 
     void openParams()
@@ -844,7 +848,7 @@ public:
     void follow()
     {
         if (port == nullptr) return; const auto now = juce::Time::getMillisecondCounter(); const auto ms = (long long) juce::Time::getMillisecondCounterHiRes(); using S = dev::Reader::State;
-        if (!started) { started = true; seq = port->programSeq(); if (standalone) refreshAt = now + 500; }   // the app shows the synth's sound at once; in a DAW the project's saved values stay
+        if (!started) { started = true; seq = port->programSeq(); if (standalone || fresh) refreshAt = now + 900; }   // the app shows the synth's sound at once; in a DAW the project's saved values stay
         if (pendingStep != 0) { if (port->program() >= 0) { const int d = pendingStep; pendingStep = 0; step(d); } else if (now - pendingAt > 1500) { pendingStep = 0; note = "No answer"; noteUntil = now + 2500; } }
         if (port->programSeq() != seq) { seq = port->programSeq(); refreshAt = now + 300; }
         const bool libBusy = libView && libView->busy();
@@ -878,7 +882,7 @@ public:
         libView->onPatchName = [this](const juce::String& n) { patchName = n; linked = true; }; libView->linkBusy = [this] { return quiet.state == dev::Reader::State::Busy; };
         libView->port = port; libView->synth = &synthBanks; libView->blocksRun = blocksRun;
         libView->onRootChanged = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
-        libView->setBounds(0, 0, kW, kH); addAndMakeVisible(*libView);
+        libView->setBounds(0, 0, kW, kPageH); addAndMakeVisible(*libView); if (strip) strip->toFront(false);
     }
     juce::RangedAudioParameter* find(const juce::String& id) const
     { for (auto* q : proc.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(q)) if (r->paramID == id) return r; return nullptr; }
@@ -1018,7 +1022,7 @@ public:
     {
         follow(); tickCatch(); for (auto& f : globals) f->refresh(); if (linked != lampOn) { lampOn = linked; repaint(30, 728, 30, 30); }
         for (auto& f : fields) f->refresh(); for (auto& f : faders) f->refresh(); for (auto& b : bars) b->refresh(); if (envGraph) envGraph->refresh(); for (auto& f : filterDials) f->refresh(); for (auto& d : dropdowns) d->refresh(); for (auto& l : lfoViews) l->refresh(); if (routeView) routeView->refresh(); if (matrixView) matrixView->refresh(); if (fxView) fxView->refresh(); for (auto& b : bitSwitches) b->refresh();
-        if (data) { auto sg = iconSignature(); if (sg != iconSig) { iconSig = sg; repaint(0, 0, 340, kH); } }
+        if (data) { auto sg = iconSignature(); if (sg != iconSig) { iconSig = sg; repaint(0, 0, 340, kPageH); } }
         for (auto& [i, fn] : live) { auto t = fn(); if (shown[i] != t) { shown[i] = t; repaint(data->runs[(size_t) i].r.expanded(8, 4).toNearestInt()); } }
     }
     void openPicker(WaveDial& wd)
@@ -1033,7 +1037,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         g.fillAll(juce::Colour(0xff0B0B0C));
-        if (data && data->art.isValid()) { g.setImageResamplingQuality(juce::Graphics::highResamplingQuality); g.drawImage(data->art, 0, 0, kW, kH, 0, 0, data->art.getWidth(), data->art.getHeight()); }
+        if (data && data->art.isValid()) { g.setImageResamplingQuality(juce::Graphics::highResamplingQuality); g.drawImage(data->art, 0, 0, kW, kPageH, 0, 0, data->art.getWidth(), data->art.getHeight()); }
         if (data) for (size_t ri = 0; ri < data->runs.size(); ++ri)
         {
             auto& r = data->runs[ri]; if (skip.count((int) ri) || r.t.startsWith("14 types:")) continue; auto lv = live.find((int) ri); const juce::String txt = lv != live.end() ? lv->second() : r.t;
@@ -1046,6 +1050,7 @@ public:
             else g.drawText(txt, r.r.expanded(10, 0), juce::Justification::centred, false);
         }
         if (data) paintIcons(g);
+        for (int y = kStripY - 16; y < kPageH; y += 2) g.drawImage(data->art, 326, y, kW - 34 - 326, 2, 652, 2 * (kStripY - 18), 2 * (kW - 34 - 326), 4);   // where the mockup had a name bar
         catui::drawWoodCheeks(g, { 0, 0, kW, kH }, kCheek);   // the suite's walnut, always taken from cat-ui
     }
     void mouseDown(const juce::MouseEvent& e) override
@@ -1081,7 +1086,7 @@ class Editor : public juce::AudioProcessorEditor
 public:
     ParamsHooks params;
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;
-    dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun;
+    dev::Port* port = nullptr; std::function<juce::uint32()> blocksRun; LinkHooks link; bool fresh = false;
     std::function<void(int)> onWidth;   // told the window width whenever the user resizes (the plugin keeps it in its saved state)
     explicit Editor(juce::AudioProcessor& p) : AudioProcessorEditor(p), content(p)
     {
@@ -1093,7 +1098,7 @@ public:
             "Knobs drawn dim have no controller in the maker's list yet. The gear button opens the settings and all controls. Support: ko-fi.com/studio87") + "\nVersion " + JucePlugin_VersionString, juce::MessageBoxIconType::NoIcon, this); w->setLookAndFeel(&*dlook); w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey), juce::KeyPress(juce::KeyPress::escapeKey)); w->enterModalState(true, juce::ModalCallbackFunction::create([w, keep = dlook](int) { w->setLookAndFeel(nullptr); }), true); };
         content.getLibraryRoot = [this] { return getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot(); }; content.setLibraryRoot = [this](const juce::File& f) { if (setLibraryRoot) setLibraryRoot(f); };
         const char* pg = std::getenv("UNOVA_PAGE"); content.showPage(pg ? pg : "osc");
-        constrainer.setFixedAspectRatio((double) kW / kH); constrainer.setSizeLimits(674, 380, 2696, 1520); setConstrainer(&constrainer);
+        constrainer.setFixedAspectRatio((double) kW / kH); constrainer.setSizeLimits(674, 426, 2696, 1704); setConstrainer(&constrainer);
         border = std::make_unique<juce::ResizableBorderComponent>(this, &constrainer); border->setBorderThickness(juce::BorderSize<int>(10)); addAndMakeVisible(*border);
         setResizable(true, false); setSize(kDefaultW, kH);
     }
@@ -1105,7 +1110,7 @@ public:
         if (border) { border->setBounds(getLocalBounds()); border->toFront(false); }
         if (onWidth && getWidth() > 0) onWidth(getWidth());
     }
-    void showPage(const juce::String& key) { content.params = params; content.port = port; content.blocksRun = blocksRun; content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
+    void showPage(const juce::String& key) { content.link = link; content.fresh = fresh; content.makeStrip(); content.params = params; content.port = port; content.blocksRun = blocksRun; content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
     void restoreWidth(int w) { if (w < 674) return; w = juce::jmin(w, 2696); setSize(w, (int) std::lround(w * (double) kH / kW)); }
 private:
     void cycleZoom()

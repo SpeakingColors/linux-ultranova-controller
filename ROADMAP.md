@@ -27,6 +27,8 @@ Editor for the Novation UltraNova, in the look of the Novation editor.
 - [x] Audio / Global page live (unknown values show ?)
 - [x] Storing a whole bank confirmed on a real UltraNova (v0.6.3)
 - [ ] Find out which bytes the synth changes in a stored patch (up to 8 in each)
+- [x] DAW use: instrument plugin with its own connection to the synth, USB sound, keyboard strip, CLAP (v0.7.0)
+- [ ] Confirm v0.7.0 in Ableton Live and Bitwig with the real synth
 - [ ] Animate page: make the tweak knobs, assignments and touch lights live
 - [ ] Test Try on the real UltraNova; then Reset (Init)
 - [ ] Librarian: test with a real 128 patch bank file and on the real synth; drag a bank out of the window; own category and genre lists in settings

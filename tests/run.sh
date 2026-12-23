@@ -9,4 +9,6 @@ c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=
 /tmp/library_test || exit 1
 c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -o /tmp/device_test tests/test_device.cpp 2>/dev/null \
   || c++ -std=c++17 -Wall -Wextra -o /tmp/device_test tests/test_device.cpp || exit 1
-/tmp/device_test map/params.csv
+/tmp/device_test map/params.csv || exit 1
+c++ -std=c++17 -O2 -Wall -Wextra -o /tmp/resampler_test tests/test_resampler.cpp || exit 1
+/tmp/resampler_test

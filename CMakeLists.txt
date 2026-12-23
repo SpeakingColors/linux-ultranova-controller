@@ -1,11 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraNovaController VERSION 0.6.3 LANGUAGES C CXX)
+project(UltraNovaController VERSION 0.7.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Pure C++ core and its tests (no JUCE needed): ctest, or `sh tests/run.sh`
 enable_testing()
 add_executable(core_test tests/test_core.cpp)
+add_executable(resampler_test tests/test_resampler.cpp)
+add_test(NAME resampler COMMAND resampler_test)
 add_test(NAME core COMMAND core_test ${CMAKE_SOURCE_DIR}/map/params.csv)
 
 # The plugin needs JUCE. CI clones it into third_party/JUCE.
@@ -14,6 +16,9 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
     include(FetchContent)
     FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG main GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(cat_ui)
+    # CLAP version of the plugin (MIT licensed wrapper), pinned to one commit
+    FetchContent_Declare(clap_juce GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
+    FetchContent_MakeAvailable(clap_juce)
 
     file(GLOB UI_ASSETS ${CMAKE_SOURCE_DIR}/assets/ui/*.png ${CMAKE_SOURCE_DIR}/assets/ui/*.json ${CMAKE_SOURCE_DIR}/assets/fonts/*.ttf)
     juce_add_binary_data(UltraNovaControllerData SOURCES map/params.csv ${UI_ASSETS})
@@ -26,13 +31,15 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
         PLUGIN_CODE Un01
         FORMATS VST3 Standalone
         PRODUCT_NAME "UltraNova Controller"
-        IS_MIDI_EFFECT TRUE
+        IS_SYNTH TRUE
+        IS_MIDI_EFFECT FALSE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT TRUE
-        VST3_CATEGORIES Tools
+        VST3_CATEGORIES Instrument External
         COPY_PLUGIN_AFTER_BUILD FALSE)
     target_sources(UltraNovaController PRIVATE src/Plugin.cpp)
     target_include_directories(UltraNovaController PRIVATE src)
     target_compile_definitions(UltraNovaController PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
     target_link_libraries(UltraNovaController PRIVATE UltraNovaControllerData cat_ui::cat_ui juce::juce_audio_utils juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    clap_juce_extensions_plugin(TARGET UltraNovaController CLAP_ID "com.studio87.ultranovacontroller" CLAP_FEATURES instrument synthesizer)
 endif()

@@ -37,6 +37,11 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - Catch a Globals & Audio dump: click it, then on the synth press GLOBAL, go to page 5 and press the button under Globals & Audio. The app keeps the answer in global-log.txt.
 - Animate page: the eight knobs, their assignments and the touch lights are a picture in this version, not live.
 - Right-click a patch, Try on the UltraNova: plays it from the synth's edit buffer. Nothing is stored; edits you had not saved on the synth are replaced.
+- In a DAW: put UltraNova Controller on a MIDI (instrument) track. In the DAW's MIDI settings switch the UltraNova off as input and output, and close the standalone app: on Windows only one program can use the port. The strip at the bottom then shows the synth's name.
+- Synth box (bottom left): the MIDI port. Normally it finds the UltraNova by itself. "Off: send MIDI through the DAW" is for DAWs that route plugin MIDI.
+- Sound box: where the plugin gets the synth's sound. Normally the UltraNova's own USB audio, so you hear the synth on the plugin's track. You can pick another input or Off. This path adds a delay of roughly 25 to 60 ms (a safety buffer between two clocks); for tight playing or recording use the synth's outputs into your audio interface.
+- Exporting or freezing must run in real time, because the sound comes from the real synth.
+- The keyboard at the bottom plays the synth. In the app the computer keys A to K play too, Z and X change the octave.
 - In the standalone app open Options, Audio/MIDI Settings: tick the UltraNova as MIDI input and choose it as MIDI output. An audio output must be running too, or no MIDI moves. Close the Novation apps first.
 - If something goes wrong, device-log.txt in the library folder holds the last reading and store-log.txt the last storing. It never leaves your computer.
 - Your patch banks are ordinary .syx files in a library folder (default: Studio 87/UltraNova Controller/library in your user data folder; right-click the tree, Choose library folder, to change it). Every change is saved to the file at once. Undo and Redo (Ctrl+Z, Ctrl+Y) step through the edits of the open bank.

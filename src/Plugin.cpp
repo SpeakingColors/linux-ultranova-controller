@@ -6,6 +6,7 @@
 #include "BinaryData.h"
 #include "MidiCore.h"
 #include "Device.h"
+#include "SynthLink.h"
 #include "ui/UnovaUi.h"
 
 namespace
@@ -22,7 +23,7 @@ ctl::ParseResult loadMap()
 class CtlProcessor : public juce::AudioProcessor, public dev::Port, private juce::AudioProcessorParameter::Listener, private juce::Timer
 {
 public:
-    CtlProcessor() : AudioProcessor(BusesProperties()), mapRes(loadMap()), decoder(mapRes.params), outbox(mapRes.params)
+    CtlProcessor() : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)), mapRes(loadMap()), decoder(mapRes.params), outbox(mapRes.params)
     {
         auto ch = std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ "midi_channel", 1 }, "MIDI channel", 1, 16, 1);
         channelParam = ch.get(); addParameter(ch.release());
@@ -41,9 +42,16 @@ public:
         inChannelParam = inCh.get(); addParameter(inCh.release());
         pending = std::make_unique<std::atomic<int>[]>(slots.size()); lastRecv = std::make_unique<std::atomic<int>[]>(slots.size()); incoming = std::make_unique<std::atomic<int>[]>(slots.size()); known = std::make_unique<std::atomic<bool>[]>(slots.size());
         for (size_t i = 0; i < slots.size(); ++i) { pending[i] = -1; lastRecv[i] = -1; incoming[i] = -1; known[i] = false; slots[i].param->addListener(this); }
+        link.onReceive = [this](const juce::uint8* d, int n)
+        {
+            bool used; { const juce::SpinLock::ScopedLockType l(inLock); used = fromSynth(d, n); }
+            if (used || n < 2 || n > 3 || d[0] >= 0xF0 || (d[0] & 0xF0) == 0xC0) return; int a, na, b, nb; fromKeys.prepareToWrite(1, a, na, b, nb); if (na + nb < 1) return;
+            played[size_t(na ? a : b)] = { d[0], d[1], n > 2 ? d[2] : juce::uint8(0) }; fromKeys.finishedWrite(1);
+        };
+        link.collect = [this](juce::MidiBuffer& m) { const juce::SpinLock::ScopedLockType l(outLock); toSynth(m, 12); };
         startTimerHz(30);
     }
-    ~CtlProcessor() override { stopTimer(); for (auto& s : slots) s.param->removeListener(this); }
+    ~CtlProcessor() override { stopTimer(); link.close(); sound.close(); for (auto& s : slots) s.param->removeListener(this); }
 
     const ctl::ParseResult mapRes;
     struct Slot { juce::AudioParameterInt* param = nullptr; int map = 0; };
@@ -82,52 +90,101 @@ public:
     { const int i = slotOf(id); if (i < 0) return; auto& p = *slots[size_t(i)].param; v = juce::jlimit(0, 127, v); if (p.get() != v) lastRecv[size_t(i)] = v; p = v; known[size_t(i)] = true; pending[size_t(i)] = v; lastTouched = i; }
     unsigned heard() override { return heardCount.load(); }
     std::pair<std::string, int> lastMoved() override { const int i = lastTouched; return i < 0 ? std::pair<std::string, int>{ {}, 0 } : std::pair<std::string, int>{ mapRes.params[size_t(slots[size_t(i)].map)].name, slots[size_t(i)].param->get() }; }
-    juce::uint32 blocksRun() const { return blocks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
+    juce::uint32 blocksRun() const { return blocks.load() + link.ticks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
 
-    void prepareToPlay(double, int) override { decoder.reset(); }
+    void prepareToPlay(double, int) override { if (!link.connected()) decoder.reset(); soundTried = false; }
     void releaseResources() override {}
-    bool isBusesLayoutSupported(const BusesLayout&) const override { return true; }
+    bool isBusesLayoutSupported(const BusesLayout& l) const override { const auto o = l.getMainOutputChannelSet(); return l.getMainInputChannelSet().isDisabled() && (o == juce::AudioChannelSet::stereo() || o == juce::AudioChannelSet::mono()); }
+
+    // One message from the synth: a control change moves a control, a Novation dump goes to the librarian. Returns true when it was used up here.
+    bool fromSynth(const juce::uint8* d, int n)
+    {
+        if (n < 1) return true;
+        if (d[0] < 0xF8) heardCount.fetch_add(1);   // clock and active sensing do not count
+        if (dev::isNovation(d, size_t(n))) { storeSysex(d, n); return true; }   // for the librarian and never passed on: a dump sent straight back could be taken as a write
+        const int ch = (d[0] & 15) + 1, kind = d[0] & 0xF0; if (d[0] >= 0xF0 || !ctl::channelAccepted(inChannelParam->get(), ch, channelParam->get())) return false;
+        if (kind == 0xB0 && n > 2)
+        {
+            if (auto e = decoder.feedCC(d[1], d[2])) for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; known[i] = true; break; }
+            return true;
+        }
+        if (kind == 0xC0 && n > 1) { prog = d[1]; progSeq.fetch_add(1); }
+        if ((kind == 0x90 || kind == 0x80) && n > 2) lit[d[1] & 127] = kind == 0x90 && d[2] > 0;
+        return false;
+    }
+    // Everything the plugin itself wants to send now: librarian messages, patch changes, moved controls.
+    void toSynth(juce::MidiBuffer& midi, size_t most)
+    {
+        if (const int len = sysexOutLen.load(std::memory_order_acquire); len > 0) { midi.addEvent(sysexOut.data(), len, 0); sysexOutLen.store(0, std::memory_order_release); }
+        if (const int n = progOut.exchange(-1); n >= 0) midi.addEvent(juce::MidiMessage::programChange(channelParam->get(), n), 0);
+        if (askProgram.exchange(false)) for (const auto& q : ctl::nrpn(channelParam->get(), 63, 0, 1)) midi.addEvent(juce::MidiMessage(q.status, q.d1, q.d2), 0);
+        while (keyFifo.getNumReady() > 0) { int a, na, b, nb; keyFifo.prepareToRead(1, a, na, b, nb); const int k = keys[size_t(na ? a : b)]; keyFifo.finishedRead(1); const int note = k >> 8, vel = k & 127; midi.addEvent(vel ? juce::MidiMessage::noteOn(channelParam->get(), note, juce::uint8(vel)) : juce::MidiMessage::noteOff(channelParam->get(), note), 0); }
+        outbox.setChannel(channelParam->get());
+        for (size_t i = 0; i < slots.size(); ++i) { const int v = pending[i].exchange(-1); if (v >= 0) outbox.set(size_t(slots[i].map), v); }
+        ctl::Msg out[kMsgsPerBlock]; const size_t n = outbox.drain(out, juce::jmin(most, kMsgsPerBlock));
+        for (size_t k = 0; k < n; ++k) { const juce::uint8 bytes[3] = { out[k].status, out[k].d1, out[k].d2 }; midi.addEvent(bytes, out[k].len, 0); }
+    }
 
     void processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override
     {
         juce::ScopedNoDenormals nd; audio.clear(); blocks.fetch_add(1);
-        // 1. incoming from the device: CC messages are consumed here, everything else passes through unchanged
-        // only the selected MIDI channel is read; controllers on other channels pass through unchanged
-        const int sendCh = channelParam->get();
-        juce::MidiBuffer passthru; const bool standalone = wrapperType == wrapperType_Standalone;
-        for (const auto meta : midi)
+        const bool standalone = wrapperType == wrapperType_Standalone;
+        if (!standalone && link.connected())
         {
-            if (meta.numBytes > 0 && meta.data[0] < 0xF8) heardCount.fetch_add(1);   // clock and active sensing do not count
-            // Novation SysEx is for the librarian and never passes on: a dump sent straight back could be taken as a write
-            if (dev::isNovation(meta.data, size_t(meta.numBytes))) { storeSysex(meta.data, meta.numBytes); continue; }
-            const auto msg = meta.getMessage(); bool eaten = false;
-            if (msg.isController() && ctl::channelAccepted(inChannelParam->get(), msg.getChannel(), sendCh))
+            // The plugin holds the synth's port itself: notes and controllers from the track go to the synth, on the synth's channel.
+            const double now = juce::Time::getMillisecondCounterHiRes(), ms = 1000.0 / juce::jmax(1.0, getSampleRate()); const auto ch = juce::uint8(channelParam->get() - 1);
+            for (const auto meta : midi)
             {
-                eaten = true;
-                if (auto e = decoder.feedCC(msg.getControllerNumber(), msg.getControllerValue()))
-                    for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; known[i] = true; break; }
+                if (meta.numBytes < 2 || meta.numBytes > 3 || meta.data[0] >= 0xF0) continue;
+                juce::uint8 d[3] = { juce::uint8((meta.data[0] & 0xF0) | ch), meta.data[1], meta.numBytes > 2 ? meta.data[2] : juce::uint8(0) }; const int kind = d[0] & 0xF0;
+                if (kind == 0xC0) { prog = d[1]; progSeq.fetch_add(1); }
+                if (kind == 0x90 || kind == 0x80) lit[d[1] & 127] = kind == 0x90 && d[2] > 0;
+                link.at(now + meta.samplePosition * ms, d, meta.numBytes);
             }
-            if (msg.isProgramChange() && ctl::channelAccepted(inChannelParam->get(), msg.getChannel(), sendCh)) { prog = msg.getProgramChangeNumber(); progSeq.fetch_add(1); }
-            if (!eaten && !standalone) passthru.addEvent(msg, meta.samplePosition);   // in the standalone app this would echo the synth's own notes back to it
+            midi.clear();
+            while (fromKeys.getNumReady() > 0) { int a, na, b, nb; fromKeys.prepareToRead(1, a, na, b, nb); const auto e = played[size_t(na ? a : b)]; fromKeys.finishedRead(1); midi.addEvent(e.data(), (e[0] & 0xF0) == 0xD0 ? 2 : 3, 0); }   // what is played on the synth itself, for a track that records it
         }
-        midi.swapWith(passthru);
-        if (const int len = sysexOutLen.load(std::memory_order_acquire); len > 0) { midi.addEvent(sysexOut.data(), len, 0); sysexOutLen.store(0, std::memory_order_release); }
-        if (const int n = progOut.exchange(-1); n >= 0) midi.addEvent(juce::MidiMessage::programChange(channelParam->get(), n), 0);
-        if (askProgram.exchange(false)) for (const auto& q : ctl::nrpn(channelParam->get(), 63, 0, 1)) midi.addEvent(juce::MidiMessage(q.status, q.d1, q.d2), 0);
-        // 2. outgoing: changed parameters, a few per block
-        outbox.setChannel(channelParam->get());
-        for (size_t i = 0; i < slots.size(); ++i) { const int v = pending[i].exchange(-1); if (v >= 0) outbox.set(size_t(slots[i].map), v); }
-        ctl::Msg out[kMsgsPerBlock]; const size_t n = outbox.drain(out, kMsgsPerBlock); int pos = 0;
-        for (size_t k = 0; k < n; ++k)
-        { const juce::uint8 bytes[3] = { out[k].status, out[k].d1, out[k].d2 }; midi.addEvent(bytes, out[k].len, juce::jmin(pos++, juce::jmax(0, audio.getNumSamples() - 1))); }
+        else
+        {
+            juce::MidiBuffer passthru; { const juce::SpinLock::ScopedTryLockType l(inLock); if (l.isLocked()) for (const auto meta : midi) if (!fromSynth(meta.data, meta.numBytes) && !standalone) passthru.addEvent(meta.data, meta.numBytes, meta.samplePosition); }   // in the standalone app passing on would echo the synth's own notes back to it
+            midi.swapWith(passthru); const juce::SpinLock::ScopedTryLockType l(outLock); if (l.isLocked()) toSynth(midi, kMsgsPerBlock);
+        }
+        sound.addTo(audio); float pk = 0; for (int c = 0; c < audio.getNumChannels(); ++c) pk = juce::jmax(pk, audio.getMagnitude(c, 0, audio.getNumSamples()));
+        float was = peak.load(); while (pk > was && !peak.compare_exchange_weak(was, pk)) {}
     }
+
+    // ----- connection to the synth (message thread) -----
+    static constexpr const char* kOff = "off";
+    nova::SynthPort link; nova::UsbSound sound; juce::String midiChoice, soundChoice; std::atomic<float> peak { 0 }; std::array<std::atomic<bool>, 128> lit {};
+    void playKey(int note, int vel) { int a, na, b, nb; keyFifo.prepareToWrite(1, a, na, b, nb); if (na + nb < 1) return; keys[size_t(na ? a : b)] = note << 8 | juce::jlimit(0, 127, vel); keyFifo.finishedWrite(1); lit[size_t(note & 127)] = vel > 0; }
+    void connectMidi() { if (wrapperType == wrapperType_Standalone) return; if (midiChoice == kOff) { link.close(); return; } link.open(midiChoice); }
+    void connectSound() { if (soundChoice == kOff || getSampleRate() <= 0) { sound.close(); if (soundChoice == kOff) sound.error.clear(); return; } sound.open(soundChoice, getSampleRate(), getBlockSize()); }
+    void keepConnected()   // twice a second, on the message thread
+    {
+        if (getSampleRate() > 0 && !soundTried) { soundTried = true; connectSound(); }
+        const auto list = juce::MidiOutput::getAvailableDevices(); juce::String sig; for (auto& d : list) sig << d.identifier << "|";
+        const bool changed = sig != midiSig; midiSig = sig;
+        if (wrapperType != wrapperType_Standalone && midiChoice != kOff)
+        {
+            if (link.connected() && changed && !link.stillThere()) { link.close(); link.state = nova::SynthPort::State::Missing; }
+            else if (!link.connected() && (changed || ++retry >= 6)) { retry = 0; connectMidi(); }
+        }
+        if (soundChoice != kOff && soundTried && (sound.lost() || (changed && !sound.isOpen()))) connectSound();
+    }
+    juce::String midiText() const
+    {
+        if (wrapperType == wrapperType_Standalone) return "Set in Options"; using S = nova::SynthPort::State;
+        switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
+    }
+    juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : sound.isOpen() ? sound.deviceName : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
+    bool midiProblem() const { using S = nova::SynthPort::State; const auto st = link.state.load(); return st == S::Busy || st == S::Missing; }
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "UltraNova Controller"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
-    bool isMidiEffect() const override { return true; }
+    bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -139,6 +196,7 @@ public:
     {
         juce::XmlElement x("STATE"); x.setAttribute("v", 1); x.setAttribute("midi_channel", channelParam->get()); x.setAttribute("midi_in_channel", inChannelParam->get());
         if (editorWidth > 0) x.setAttribute("editor_w", editorWidth); if (libraryRoot.isNotEmpty()) x.setAttribute("lib_root", libraryRoot);
+        if (midiChoice.isNotEmpty()) x.setAttribute("synth_port", midiChoice); if (soundChoice.isNotEmpty()) x.setAttribute("synth_sound", soundChoice);
         for (auto& s : slots) x.setAttribute(s.param->paramID, s.param->get());
         copyXmlToBinary(x, dest);
     }
@@ -149,9 +207,11 @@ public:
         if (auto x = getXmlFromBinary(data, size))
         {
             if (!x->hasTagName("STATE")) return;
+            stateLoaded = true;
             int v = 0;
             if (readInt(*x, "editor_w", 0, 20000, v)) editorWidth = v;
             libraryRoot = x->getStringAttribute("lib_root");
+            const auto m = x->getStringAttribute("synth_port"), sd = x->getStringAttribute("synth_sound"); if (m != midiChoice) { midiChoice = m; reconnect = true; } if (sd != soundChoice) { soundChoice = sd; soundTried = false; }
             if (readInt(*x, "midi_channel", 1, 16, v)) *channelParam = v;
             if (readInt(*x, "midi_in_channel", 0, 16, v)) *inChannelParam = v;
             for (auto& s : slots) if (readInt(*x, s.param->paramID, s.param->getRange().getStart(), s.param->getRange().getEnd(), v)) setFromState(s, v);
@@ -159,7 +219,7 @@ public:
     }
 
     juce::String libraryRoot;   // folder of the Librarian page; empty means the default (Studio 87/UltraNova Controller/library in the user data folder)
-    int editorWidth = 0;   // window width the user last chose, kept in the saved state so the window opens the same size next time
+    bool stateLoaded = false; int editorWidth = 0;   // window width the user last chose, kept in the saved state so the window opens the same size next time
 private:
     void readFifo(juce::uint8* to, int n)
     { int a, na, b, nb; sysexFifo.prepareToRead(n, a, na, b, nb); std::copy_n(sysexIn.begin() + a, na, to); std::copy_n(sysexIn.begin() + b, nb, to + na); sysexFifo.finishedRead(na + nb); }
@@ -187,6 +247,8 @@ private:
     void parameterGestureChanged(int, bool) override {}
     void timerCallback() override
     {
+        if (reconnect.exchange(false)) connectMidi();
+        if (++slow >= 15) { slow = 0; keepConnected(); }
         if (lastSeen.size() != slots.size()) { lastSeen.resize(slots.size()); for (size_t i = 0; i < slots.size(); ++i) { lastSeen[i] = slots[i].param->get(); lastRecv[i] = -1; } }
         // device to host: a parameter set from incoming MIDI is never sent back out
         for (size_t i = 0; i < slots.size(); ++i)
@@ -204,6 +266,8 @@ private:
         }
     }
 
+    juce::SpinLock inLock, outLock; juce::AbstractFifo keyFifo { 256 }, fromKeys { 1024 }; std::array<int, 256> keys {}; std::array<std::array<juce::uint8, 3>, 1024> played {};
+    int slow = 0, retry = 6; juce::String midiSig; std::atomic<bool> reconnect { false }, soundTried { false };
     ctl::Decoder decoder; ctl::Outbox outbox;
     std::unique_ptr<std::atomic<int>[]> pending, lastRecv, incoming; std::unique_ptr<std::atomic<bool>[]> known;
     std::vector<int> lastSeen;
@@ -229,7 +293,13 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
         return v;
     };
     ed->params.sendAll = [this] { sendAll(); }; ed->params.sendChannel = channelParam; ed->params.receiveChannel = inChannelParam;
-    ed->port = this; ed->blocksRun = [this] { return blocksRun(); };
+    ed->link.midiText = [this] { return midiText(); }; ed->link.soundText = [this] { return soundText(); }; ed->link.problem = [this] { return midiProblem(); };
+    ed->link.soundOpen = [this] { return sound.isOpen(); }; ed->link.key = [this](int n, int v) { playKey(n, v); }; ed->link.lit = [this](int n) { return lit[size_t(n & 127)].load(); }; ed->link.peak = [this] { return peak.exchange(0.0f); };
+    ed->link.midiNames = [] { return nova::SynthPort::names(); }; ed->link.soundNames = [] { return nova::UsbSound::inputs(); };
+    ed->link.midiChoice = [this] { return midiChoice; }; ed->link.soundChoice = [this] { return soundChoice; };
+    ed->link.chooseMidi = [this](const juce::String& n) { midiChoice = n; connectMidi(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
+    ed->link.chooseSound = [this](const juce::String& n) { soundChoice = n; connectSound(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
+    ed->fresh = !stateLoaded; ed->port = this; ed->blocksRun = [this] { return blocksRun(); };
     ed->showPage(std::getenv("UNOVA_PAGE") ? std::getenv("UNOVA_PAGE") : "osc");   // build the first page again now that the hooks exist
     return ed;
 }

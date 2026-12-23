@@ -6,7 +6,7 @@
 
 <p align="center"><img src="docs/screenshot.png" alt="UltraNova Controller editor" width="900"><br><sub>Screenshot of the real plugin window (Oscillators page).</sub></p>
 
-Controller plugin (VST3 and standalone, Linux first) for the Novation UltraNova, working over MIDI CC and NRPN.
+Controller plugin (VST3, CLAP and standalone, Linux first) for the Novation UltraNova, working over MIDI CC and NRPN.
 
 **Manual:** [PDF, opens in the browser](https://github.com/SpeakingColors/linux-ultranova-controller/blob/main/docs/linux-ultranova-controller-manual.pdf)
 
@@ -20,7 +20,7 @@ Controller plugin (VST3 and standalone, Linux first) for the Novation UltraNova,
 - **None are tested on the real device yet.** Value ranges and names of choices (filter types, waveforms, effects, mod sources) are not in the source, so ranges are assumed 0 to 127 and marked that way in the plugin.
 - Tests (`sh tests/run.sh`, pure C++, no JUCE): a software model of the device written from the document checks every map entry at its minimum, middle, maximum and default on three MIDI channels, plus decoder, queue, device-inquiry parsing and fuzz runs under address and undefined-behaviour checks. The model checks that our messages follow the document, it is not a recording of the real device.
 - **Librarian page:** Grab the current sound of the synth (all controls move to match), see what is in each bank of the synth, store patches or whole banks in it (with a confirmation, an automatic backup and a check of every patch), try a patch in the synth's edit buffer, and open, edit, search, import, export, back up and restore patch banks (.syx files) in a library folder, with category, genre, favourites and undo. Nothing here ever writes to a stored slot of the synth. Grab was confirmed on a real UltraNova on 2026-12-22 (Windows, standalone app); bank files, trying a patch and Patch Up and Down are so far tested against a simulated synth (`tests/test_device.cpp`). Init and storing to a slot are not there yet.
-- Builds in CI on Linux, Windows and macOS. Not tested in a DAW yet.
+- **In a DAW:** an instrument plugin (VST3 and CLAP). It opens the synth's MIDI port itself, plays the notes of its track on the synth and brings the synth's USB sound into the track. Validated with pluginval; not confirmed in a real DAW with the synth yet.
 
 ## Download
 No release yet. See [Releases](https://github.com/SpeakingColors/linux-ultranova-controller/releases) for test builds when they exist.
@@ -28,7 +28,7 @@ No release yet. See [Releases](https://github.com/SpeakingColors/linux-ultranova
 ## Controls and behaviour
 - MIDI channel (send): 1 to 16. MIDI input channel (receive): 0 follows the send channel, 1 to 16 reads one channel. CC from other channels passes through unchanged.
 - Saved state is versioned and tolerant: unknown, missing or non-numeric values are skipped, and loading a project never sends MIDI.
-- MIDI port selection, unplugging and reconnecting are handled by the host (DAW) or the standalone app, not by this plugin.
+- On Windows only one program can use the synth's MIDI port: switch the UltraNova off in the DAW's MIDI settings and close the standalone app.
 
 How it behaves: every entry is an automatable parameter (except Global). Moving it sends MIDI to the device, and incoming CC from the device moves it; incoming CC is consumed, never echoed back. Turn on CC receive and transmit on the device.
 

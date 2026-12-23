@@ -58,6 +58,7 @@ jobs:
           mkdir -p stage/vst3
           v=$(find build -type d -name "*.vst3" | head -1); echo "VST3: $v"
           cp -r "$v"/. "stage/vst3/"
+          mkdir -p stage/clap; cp "$(find build -name "*.clap" | head -1)" stage/clap/
           exe=$(find build -name "*.exe" -path "*Standalone*" | head -1); echo "EXE: $exe"
           cp "$exe" "stage/$PRODUCT.exe"
           cp manual/*.pdf "stage/$NAME-manual.pdf"
@@ -96,12 +97,13 @@ jobs:
           echo "VST3: $v  APP: $a"
           mkdir -p root/vst3 root/app root/doc
           osacompile -o "root/app/Uninstall $PRODUCT.app" packaging/macos-uninstall.applescript
-          cp -R "$v" root/vst3/; cp -R "$a" root/app/; cp manual/*.pdf "root/doc/$NAME-manual.pdf"
+          cp -R "$v" root/vst3/; mkdir -p root/clap; cp -R "$(find build -name "*.clap" | head -1)" root/clap/; cp -R "$a" root/app/; cp manual/*.pdf "root/doc/$NAME-manual.pdf"
           codesign --force --deep -s - "root/vst3/$(basename "$v")"; codesign --force --deep -s - "root/app/$(basename "$a")"
           pkgbuild --root root/vst3 --identifier "$id.vst3" --version "$ver" --install-location "/Library/Audio/Plug-Ins/VST3" vst3.pkg
+          pkgbuild --root root/clap --identifier "$id.clap" --version "$ver" --install-location "/Library/Audio/Plug-Ins/CLAP" clap.pkg
           pkgbuild --root root/app --identifier "$id.app" --version "$ver" --install-location "/Applications" app.pkg
           pkgbuild --root root/doc --identifier "$id.doc" --version "$ver" --install-location "/Library/Application Support/Studio 87/$PRODUCT" doc.pkg
-          productbuild --package vst3.pkg --package app.pkg --package doc.pkg "$NAME-macOS.pkg"
+          productbuild --package vst3.pkg --package clap.pkg --package app.pkg --package doc.pkg "$NAME-macOS.pkg"
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -120,6 +122,7 @@ jobs:
           cmake --build build --parallel 4
           v=$(find build -type d -name "*.vst3" | head -1); echo "VST3: $v"
           mkdir -p out && tar -C "$(dirname "$v")" -czf "out/$NAME-linux-vst3.tar.gz" "$(basename "$v")"
+          c=$(find build -name "*.clap" | head -1); tar -C "$(dirname "$c")" -czf "out/$NAME-linux-clap.tar.gz" "$(basename "$c")"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-native

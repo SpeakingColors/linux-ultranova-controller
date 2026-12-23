@@ -2,8 +2,8 @@ UltraNova Controller install, remove and use (works fully offline)
 =====================================================
 
 Windows
-  Run windows\UltraNovaController-Setup.exe. It installs two things: the VST3 plugin for your DAW
-  (C:\Program Files\Common Files\VST3, fixed location, all users) and the standalone app plus manual
+  Run windows\UltraNovaController-Setup.exe. It installs the VST3 and CLAP plugins for your DAW
+  (C:\Program Files\Common Files\VST3 and CLAP, fixed locations, all users) and the standalone app plus manual
   (C:\Program Files\Studio 87\UltraNova Controller, the folder the installer asks about).
   Windows may show a blue "unknown publisher" screen because the installer is not signed:
   click "More info", then "Run anyway".
@@ -23,7 +23,8 @@ Linux, DAW installed as a Flatpak (for example Bitwig, Reaper or Ardour from Fla
 
 Linux, DAW installed natively
   Extract linux/UltraNovaController-linux-vst3.tar.gz into ~/.vst3  (create the folder if needed), then rescan plugins.
-  Remove: delete the "UltraNova Controller.vst3" folder from ~/.vst3.
+  For CLAP (Bitwig): extract linux/UltraNovaController-linux-clap.tar.gz into ~/.clap. Use one of the two, not both.
+  Remove: delete "UltraNova Controller.vst3" from ~/.vst3 and "UltraNova Controller.clap" from ~/.clap.
 
 
 Settings: this plugin has no preset files. Its values are saved inside your DAW project.
