@@ -82,7 +82,11 @@ public:
     }
     int program() override { return prog.load(); }
     unsigned programSeq() override { return progSeq.load(); }
-    void selectProgram(int n) override { n &= 127; prog = n; progOut = n; }
+    int bank() override { return bankAt.load(); }
+    void selectPatch(int b, int n) override { n &= 127; if (b >= 0 && b < 4) bankAt = b; else b = -1; prog = n; progOut = (b + 1) << 7 | n; }
+    void locate(int b, int n) override { if (b >= 0 && b < 4 && n >= 0 && n < 128) { bankAt = b; prog = n; } }
+    // Bank select as the UltraNova uses it: controller 32, 1 = bank A to 4 = bank D
+    bool bankMessage(int cc, int v) { if (cc != 32) return cc == 0; if (v >= 1 && v <= 4) bankAt = v - 1; return true; }
     void queryProgram() override { askProgram = true; }
     int slotOf(const std::string& id) const { for (size_t i = 0; i < slots.size(); ++i) if (mapRes.params[size_t(slots[i].map)].id == id) return int(i); return -1; }
     int global(const std::string& id) override { const int i = slotOf(id); return i < 0 || !known[size_t(i)].load() ? -1 : slots[size_t(i)].param->get(); }
@@ -90,6 +94,7 @@ public:
     { const int i = slotOf(id); if (i < 0) return; auto& p = *slots[size_t(i)].param; v = juce::jlimit(0, 127, v); if (p.get() != v) lastRecv[size_t(i)] = v; p = v; known[size_t(i)] = true; pending[size_t(i)] = v; lastTouched = i; }
     unsigned heard() override { return heardCount.load(); }
     std::pair<std::string, int> lastMoved() override { const int i = lastTouched; return i < 0 ? std::pair<std::string, int>{ {}, 0 } : std::pair<std::string, int>{ mapRes.params[size_t(slots[size_t(i)].map)].name, slots[size_t(i)].param->get() }; }
+    unova::Here here;   // the patch the window shows; kept while the window is closed
     juce::uint32 blocksRun() const { return blocks.load() + link.ticks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
 
     void prepareToPlay(double, int) override { if (!link.connected()) decoder.reset(); soundTried = false; }
@@ -105,6 +110,7 @@ public:
         const int ch = (d[0] & 15) + 1, kind = d[0] & 0xF0; if (d[0] >= 0xF0 || !ctl::channelAccepted(inChannelParam->get(), ch, channelParam->get())) return false;
         if (kind == 0xB0 && n > 2)
         {
+            if (bankMessage(d[1], d[2])) return false;
             if (auto e = decoder.feedCC(d[1], d[2])) for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; known[i] = true; break; }
             return true;
         }
@@ -116,7 +122,7 @@ public:
     void toSynth(juce::MidiBuffer& midi, size_t most)
     {
         if (const int len = sysexOutLen.load(std::memory_order_acquire); len > 0) { midi.addEvent(sysexOut.data(), len, 0); sysexOutLen.store(0, std::memory_order_release); }
-        if (const int n = progOut.exchange(-1); n >= 0) midi.addEvent(juce::MidiMessage::programChange(channelParam->get(), n), 0);
+        if (const int n = progOut.exchange(-1); n >= 0) { if (n >> 7) midi.addEvent(juce::MidiMessage::controllerEvent(channelParam->get(), 32, n >> 7), 0); midi.addEvent(juce::MidiMessage::programChange(channelParam->get(), n & 127), 0); }
         if (askProgram.exchange(false)) for (const auto& q : ctl::nrpn(channelParam->get(), 63, 0, 1)) midi.addEvent(juce::MidiMessage(q.status, q.d1, q.d2), 0);
         while (keyFifo.getNumReady() > 0) { int a, na, b, nb; keyFifo.prepareToRead(1, a, na, b, nb); const int k = keys[size_t(na ? a : b)]; keyFifo.finishedRead(1); const int note = k >> 8, vel = k & 127; midi.addEvent(vel ? juce::MidiMessage::noteOn(channelParam->get(), note, juce::uint8(vel)) : juce::MidiMessage::noteOff(channelParam->get(), note), 0); }
         outbox.setChannel(channelParam->get());
@@ -137,6 +143,7 @@ public:
             {
                 if (meta.numBytes < 2 || meta.numBytes > 3 || meta.data[0] >= 0xF0) continue;
                 juce::uint8 d[3] = { juce::uint8((meta.data[0] & 0xF0) | ch), meta.data[1], meta.numBytes > 2 ? meta.data[2] : juce::uint8(0) }; const int kind = d[0] & 0xF0;
+                if (kind == 0xB0) bankMessage(d[1], d[2]);
                 if (kind == 0xC0) { prog = d[1]; progSeq.fetch_add(1); }
                 if (kind == 0x90 || kind == 0x80) lit[d[1] & 127] = kind == 0x90 && d[2] > 0;
                 link.at(now + meta.samplePosition * ms, d, meta.numBytes);
@@ -169,6 +176,7 @@ public:
             if (link.connected() && changed && !link.stillThere()) { link.close(); link.state = nova::SynthPort::State::Missing; }
             else if (!link.connected() && (changed || ++retry >= 6)) { retry = 0; connectMidi(); }
         }
+        if (sound.isOpen() && ++logWait >= 20) { logWait = 0; const auto r = sound.report(); if (r.isNotEmpty()) { const auto f = unova::defaultLibraryRoot().getChildFile("sound-log.txt"); f.getParentDirectory().createDirectory(); f.replaceWithText(r); } }
         if (soundChoice != kOff && soundTried && (sound.lost() || (changed && !sound.isOpen()))) connectSound();
     }
     juce::String midiText() const
@@ -176,7 +184,7 @@ public:
         if (wrapperType == wrapperType_Standalone) return "Set in Options"; using S = nova::SynthPort::State;
         switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
     }
-    juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : sound.isOpen() ? sound.deviceName : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
+    juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : sound.isOpen() ? sound.deviceName + ", " + juce::String(juce::roundToInt(sound.delayMs())) + " ms" : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
     bool midiProblem() const { using S = nova::SynthPort::State; const auto st = link.state.load(); return st == S::Busy || st == S::Missing; }
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -232,7 +240,7 @@ private:
     }
     juce::AbstractFifo sysexFifo { 65536 }; std::vector<juce::uint8> sysexIn = std::vector<juce::uint8>(65536);
     std::array<juce::uint8, 1024> sysexOut {}; std::atomic<int> sysexOutLen { 0 }; std::atomic<juce::uint32> blocks { 0 };
-    std::atomic<int> prog { -1 }, progOut { -1 }; std::atomic<unsigned> progSeq { 0 }, heardCount { 0 }; std::atomic<bool> askProgram { false }; int lastTouched = -1; bool applying = false;
+    std::atomic<int> prog { -1 }, progOut { -1 }, bankAt { -1 }; std::atomic<unsigned> progSeq { 0 }, heardCount { 0 }; std::atomic<bool> askProgram { false }; int lastTouched = -1; bool applying = false;
     static bool readInt(const juce::XmlElement& x, const juce::String& name, int lo, int hi, int& out)
     {
         return x.hasAttribute(name) && ctl::stateInt(x.getStringAttribute(name).trim().toStdString(), lo, hi, out);
@@ -267,7 +275,7 @@ private:
     }
 
     juce::SpinLock inLock, outLock; juce::AbstractFifo keyFifo { 256 }, fromKeys { 1024 }; std::array<int, 256> keys {}; std::array<std::array<juce::uint8, 3>, 1024> played {};
-    int slow = 0, retry = 6; juce::String midiSig; std::atomic<bool> reconnect { false }, soundTried { false };
+    int slow = 0, retry = 6, logWait = 0; juce::String midiSig; std::atomic<bool> reconnect { false }, soundTried { false };
     ctl::Decoder decoder; ctl::Outbox outbox;
     std::unique_ptr<std::atomic<int>[]> pending, lastRecv, incoming; std::unique_ptr<std::atomic<bool>[]> known;
     std::vector<int> lastSeen;
@@ -299,7 +307,7 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
     ed->link.midiChoice = [this] { return midiChoice; }; ed->link.soundChoice = [this] { return soundChoice; };
     ed->link.chooseMidi = [this](const juce::String& n) { midiChoice = n; connectMidi(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
     ed->link.chooseSound = [this](const juce::String& n) { soundChoice = n; connectSound(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
-    ed->fresh = !stateLoaded; ed->port = this; ed->blocksRun = [this] { return blocksRun(); };
+    ed->fresh = !stateLoaded; ed->port = this; ed->here = &here; ed->blocksRun = [this] { return blocksRun(); };
     ed->showPage(std::getenv("UNOVA_PAGE") ? std::getenv("UNOVA_PAGE") : "osc");   // build the first page again now that the hooks exist
     return ed;
 }

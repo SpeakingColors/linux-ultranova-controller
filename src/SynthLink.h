@@ -37,7 +37,7 @@ public:
         juce::BigInteger in; in.setRange(0, juce::jmin(2, juce::jmax(1, d->getInputChannelNames().size())), true);
         const auto err = d->open(in, {}, rate, d->getDefaultBufferSize()); if (err.isNotEmpty() || !d->isOpen()) { error = err.isNotEmpty() ? err : "Could not open the sound"; return false; }
         { const juce::SpinLock::ScopedLockType l(lock); bridge.prepare(d->getCurrentSampleRate(), hostRate, d->getCurrentBufferSizeSamples(), hostBlock); }
-        device = std::move(d); deviceName = name; error.clear(); active = true; device->start(this); return true;
+        device = std::move(d); deviceName = name; error.clear(); active = true; openedAt = juce::Time::getMillisecondCounter(); firstFrames = 0; info = juce::String(device->getCurrentSampleRate(), 0) + " Hz, block " + juce::String(device->getCurrentBufferSizeSamples()) + ", " + juce::String(device->getCurrentBitDepth()) + " bit; DAW " + juce::String(hostRate, 0) + " Hz, block " + juce::String(hostBlock); device->start(this); return true;
     }
     void close() { active = false; if (device) { device->stop(); device->close(); device.reset(); } deviceName.clear(); }
     bool isOpen() const { return device != nullptr && active.load(); }
@@ -47,7 +47,15 @@ public:
         if (!active.load() || b.getNumChannels() < 1) return; const juce::SpinLock::ScopedTryLockType l(lock); if (!l.isLocked()) return;
         bridge.addTo(b.getWritePointer(0), b.getNumChannels() > 1 ? b.getWritePointer(1) : nullptr, b.getNumSamples());
     }
-    juce::String deviceName, error;
+    float delayMs() const { return bridge.delay.load(); }
+    // Plain numbers for finding sound trouble: what Windows promised, what really arrives, and how often it was late.
+    juce::String report()
+    {
+        const auto now = juce::Time::getMillisecondCounter(); const double frames = (double) bridge.framesIn(); if (now - openedAt < 2000) return {}; if (firstFrames == 0) { firstFrames = frames; firstAt = now; return {}; }
+        const double secs = (now - firstAt) / 1000.0; if (secs < 5) return {};
+        return deviceName + "\n" + info + "\narrives at " + juce::String((frames - firstFrames) / secs, 1) + " Hz\ndelay " + juce::String(delayMs(), 1) + " ms\ngaps " + juce::String(bridge.underruns.load()) + "\n";
+    }
+    juce::String deviceName, error, info;
 private:
     void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int n, const juce::AudioIODeviceCallbackContext&) override
     {
@@ -57,7 +65,7 @@ private:
     void audioDeviceAboutToStart(juce::AudioIODevice*) override { failed = false; }
     void audioDeviceStopped() override {}
     void audioDeviceError(const juce::String&) override { failed = true; }
-    ClockBridge bridge; juce::SpinLock lock; std::unique_ptr<juce::AudioIODevice> device; std::atomic<bool> active { false }, failed { false };
+    juce::uint32 openedAt = 0, firstAt = 0; double firstFrames = 0; ClockBridge bridge; juce::SpinLock lock; std::unique_ptr<juce::AudioIODevice> device; std::atomic<bool> active { false }, failed { false };
 };
 
 // The synth's MIDI port, opened by the plugin. A small thread sends what is due every millisecond, so notes keep their place inside a block.

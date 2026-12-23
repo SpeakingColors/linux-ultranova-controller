@@ -31,7 +31,20 @@ inline juce::File defaultLibraryRoot()
     return base.getChildFile("Studio 87").getChildFile("UltraNova Controller").getChildFile("library");
 }
 
-struct SynthBanks { std::array<lib::Bank, 4> bank; std::array<bool, 4> known {}; };   // what was read from the synth since the window opened
+// The sound the synth is playing now, as far as we know.
+struct Here { juce::String name; bool located = false; dev::Raw raw; std::array<int, 8> tweak { -1, -1, -1, -1, -1, -1, -1, -1 }; };
+
+// The four banks of the synth as they were last read. Kept on disk (next to the library), so the names are there the next time.
+struct SynthBanks
+{
+    std::array<lib::Bank, 4> bank; std::array<bool, 4> known {}; bool loaded = false;
+    static lib::fs::path file(int b) { return toPath(defaultLibraryRoot().getSiblingFile("synth-banks")) / (std::string("Bank ") + char('A' + b) + ".syx"); }
+    void load() { if (loaded) return; loaded = true; std::error_code ec; for (int b = 0; b < 4; ++b) if (lib::fs::exists(file(b), ec)) { auto l = lib::readBank(file(b)); if (l.ok && l.bank.size() == lib::kMaxBank) { bank[(size_t) b] = l.bank; known[(size_t) b] = true; } } }
+    void save(int b) { std::error_code ec; lib::fs::create_directories(file(b).parent_path(), ec); lib::writeBank(file(b), bank[(size_t) b]); }
+    const dev::Raw* at(int b, int s) const { return b >= 0 && b < 4 && s >= 0 && known[(size_t) b] && s < (int) bank[(size_t) b].size() ? &bank[(size_t) b][(size_t) s].raw : nullptr; }
+    void put(int b, int s, const dev::Raw& r) { if (auto* k = at(b, s); k && dev::soundDiff(*k, r) != 0) { bank[(size_t) b][(size_t) s].raw = dev::forFile(r); save(b); } }
+    juce::String when(int b) const { return toFile(file(b)).getLastModificationTime().formatted("%Y-%m-%d %H:%M"); }
+};
 
 class LibraryView : public juce::Component, public juce::TooltipClient, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -39,7 +52,9 @@ public:
     using Rect = juce::Rectangle<float>;
     dev::Port* port = nullptr; SynthBanks* synth = nullptr; std::function<juce::uint32()> blocksRun;
     std::function<bool()> linkBusy; bool busy() const { return reader.state == dev::Reader::State::Busy || writer.busy(); } bool storing() const { return writer.busy(); } void say(const juce::String& t) { status(t); } void grabNow() { startRead(false, 0); }
-    std::function<void(const juce::String&)> onPatchName;   // the sound the synth is playing now, for the display
+    std::function<void(const dev::Raw&, bool fromSynth)> onSound;   // the sound the synth plays now: read from it, or sent to its temporary memory
+    std::function<void(int, int)> onLoad;                          // play this stored patch (bank, slot)
+    Here* here = nullptr;
     std::function<void(const juce::File&)> onRootChanged;   // the plugin keeps the chosen folder in its saved state
 
     LibraryView(const std::map<juce::String, Rect>& geometry, const juce::File& root, std::function<juce::Font(float)> fontMaker)
@@ -53,7 +68,7 @@ public:
         search.setFont(font(12.0f)); search.setMultiLine(false); search.setReturnKeyStartsNewLine(false);
         search.onTextChange = [this] { rebuildView(); repaint(); };
         if (auto r = at("search"); !r.isEmpty()) search.setBounds(r.toNearestInt());
-        reload(); status("Library: " + jstr(this->root.u8string()));
+        reload(); status("Click a bank to see it. Double-click a patch to play it on the synth. Right-click for everything else. Drop .syx files on the list.");
     }
 
     bool hitTest(int x, int y) override
@@ -73,7 +88,7 @@ public:
         drawButton(gr, "import", "Import", true, false); drawButton(gr, "export", "Export", !editor.bank.empty(), false);
         if (status_.isNotEmpty())   // message line under the tree and the list
         {
-            const Rect r(at("tree").getX(), at("tree").getBottom() + 17.0f, at("table").getRight() - at("tree").getX(), 18.0f);
+            const Rect r(at("tree").getX(), at("tree").getBottom() + 6.0f, at("table").getRight() - at("tree").getX(), 20.0f);
             gr.setColour(juce::Colour(0xffFFD100)); gr.setFont(font(12.0f)); gr.drawText(status_, r, juce::Justification::centredLeft, true);
         }
         paintTree(gr); paintTable(gr);
@@ -102,11 +117,12 @@ public:
             if (right) tableMenu(v); repaint();
         }
     }
-    void mouseDoubleClick(const juce::MouseEvent& e) override { if (at("table").contains(e.position)) { const int v = viewRowAt(e.position); if (v >= 0 && e.position.x < colX(4)) renameRow(v); } }
+    void mouseDoubleClick(const juce::MouseEvent& e) override { if (at("table").contains(e.position)) { const int v = viewRowAt(e.position); if (v >= 0 && e.position.x < colX(4)) loadRow(v); } }
     bool keyPressed(const juce::KeyPress& k) override
     {
-        if (k == juce::KeyPress::upKey) { moveSelection(-1); return true; }
-        if (k == juce::KeyPress::downKey) { moveSelection(1); return true; }
+        if (k == juce::KeyPress::upKey) { moveSelection(-1); loadSoon(); return true; }
+        if (k == juce::KeyPress::downKey) { moveSelection(1); loadSoon(); return true; }
+        if (k == juce::KeyPress::returnKey) { if (selRow >= 0) loadRow(selRow); return true; }
         if (k == juce::KeyPress::F2Key) { if (selRow >= 0) renameRow(selRow); return true; }
         if (k == juce::KeyPress::deleteKey) { if (selRow >= 0) removeRow(selRow); return true; }
         if (k == juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0)) { doUndo(); return true; }
@@ -120,13 +136,13 @@ public:
         if (at("reset").contains(p)) return "Stores the selected patch, or the whole open bank, in the UltraNova. It asks first and backs up what it replaces.";
         if (at("import").contains(p)) return "Brings a .syx file in: as a new bank, into the open bank, or straight into a bank of the UltraNova.";
         if (at("export").contains(p)) return "Saves the selected patch or the whole bank as a .syx file.";
-        if (at("prev").contains(p) || at("next").contains(p)) return "Moves the selection in the list (ArrowUp and ArrowDown work too).";
+        if (at("prev").contains(p) || at("next").contains(p)) return "Plays the previous or next patch of the list on the synth (ArrowUp and ArrowDown work too).";
         if (at("newfolder").contains(p)) return "Makes a folder inside the selected folder of your library.";
         if (at("newbank").contains(p)) return "Makes an empty bank (a .syx file of up to 128 patches) in the selected folder.";
         if (at("undo").contains(p) || at("redo").contains(p)) return "Undo and Redo for edits of the open bank (Ctrl+Z, Ctrl+Y). Every change is saved to the file at once.";
         if (at("search").contains(p)) return "Filters the open bank by name, category or genre.";
         if (at("tree").contains(p)) { const int i = treeItemAt(p); if (i >= 0 && items[(size_t) i].k == Item::Device) return "Click to see the 128 patches in this bank of the UltraNova. Nothing is saved. Right-click for save, export and import."; if (i >= 0 && items[(size_t) i].k == Item::Header && items[(size_t) i].root) return jstr(root.u8string()) + "  (right-click: choose folder, backup, restore)"; }
-        if (at("table").contains(p)) { const int v = viewRowAt(p); if (v >= 0 && p.x >= colX(4)) return "Click to mark or unmark as a favourite."; if (v >= 0) return "Double-click to rename. Right-click for category, genre, move, delete and export."; }
+        if (at("table").contains(p)) { const int v = viewRowAt(p); if (v >= 0 && p.x >= colX(4)) return "Click to mark or unmark as a favourite."; if (v >= 0) return "Double-click to play it on the synth. F2 renames. Right-click for category, genre, move, delete and export."; }
         return {};
     }
 
@@ -142,7 +158,29 @@ public:
         repaint();
     }
 
+    // ----- used by the buttons in the menu -----
+    void showWhere()   // the playing patch changed: follow it in the open bank
+    {
+        if (deviceBank >= 0 && here && here->located && port && port->bank() == deviceBank) for (int v = 0; v < (int) view.size(); ++v) if (view[(size_t) v] == port->program()) { selRow = v; if (v < rowTop || v >= rowTop + tableRows()) rowTop = juce::jlimit(0, juce::jmax(0, (int) view.size() - tableRows()), v - tableRows() / 2); }
+        if (deviceBank >= 0 && synth && synth->known[(size_t) deviceBank]) editor.bank = synth->bank[(size_t) deviceBank]; repaint();
+    }
+    void readBanks(std::vector<int> list) { if (list.empty() || busy()) return; queue.assign(list.begin() + 1, list.end()); if (synth) synth->known[(size_t) list.front()] = false; showSynthBank(list.front(), false); }
+    void saveCurrent(int b, int slot) { if (port == nullptr || busy()) return; saveBank = juce::jlimit(0, 3, b); saveSlot = juce::jlimit(0, 127, slot); saving = true; startRead(false, 0); status("Reading the sound from the UltraNova..."); }
 private:
+    void saveDialog(const lib::Raw& raw)
+    {
+        auto* w = new juce::AlertWindow("Save this sound in the UltraNova", "The patch that is there now is saved first in the Backups folder on your computer.\nOn the synth, GLOBAL page 1, Protect must be Off.", juce::MessageBoxIconType::NoIcon, this); w->setLookAndFeel(&*dlook);
+        w->addTextEditor("name", jstr(lib::nameOf(raw)), "Name (up to 16 characters)"); w->addComboBox("bank", { "Bank A", "Bank B", "Bank C", "Bank D" }, "Bank"); w->addComboBox("slot", {}, "Replaces");
+        auto* bank = w->getComboBoxComponent("bank"); auto* slot = w->getComboBoxComponent("slot"); bank->setSelectedItemIndex(saveBank, juce::dontSendNotification);
+        const auto fill = [bank, slot, s = synth](int keep) { slot->clear(juce::dontSendNotification); for (int i = 0; i < 128; ++i) { auto* k = s ? s->at(bank->getSelectedItemIndex(), i) : nullptr; slot->addItem(juce::String(i).paddedLeft('0', 3) + (k ? "  " + jstr(lib::nameOf(*k)) : juce::String()), i + 1); } slot->setSelectedId(keep + 1, juce::dontSendNotification); };
+        fill(saveSlot); bank->onChange = [fill, slot] { fill(juce::jmax(0, slot->getSelectedId() - 1)); };
+        w->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey)); w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        w->enterModalState(true, juce::ModalCallbackFunction::create([w, raw, keep = dlook, safe = juce::Component::SafePointer<LibraryView>(this)](int r)
+        {
+            const auto name = w->getTextEditorContents("name").toStdString(); const int b = w->getComboBoxComponent("bank")->getSelectedItemIndex(), s = w->getComboBoxComponent("slot")->getSelectedId() - 1; w->setLookAndFeel(nullptr);
+            if (safe == nullptr) return; if (r != 1) { safe->status("Not saved."); return; } safe->saved = true; safe->beginStore({ lib::withName(raw, name) }, b, s);
+        }), true);
+    }
     struct Item { enum K { Header, Folder, Bank, Device } k = Header; int node = -1; juce::String text; int indent = 0; bool root = false; int deviceBank = 0; };
 
     Rect at(const char* k) const { auto it = g.find(k); return it == g.end() ? Rect() : it->second; }
@@ -209,6 +247,7 @@ private:
             gr.setColour(juce::Colour(0xff1E2333)); gr.fillRect(row.getX(), row.getBottom() - 1.0f, row.getWidth(), 1.0f);
             gr.setFont(font(12.0f));
             gr.setColour(juce::Colour(0xff8C93A3)); gr.drawText(juce::String((int) bi).paddedLeft('0', 3), Rect(colX(0), y, colW(0), h), juce::Justification::centredLeft, false);
+            if (deviceBank >= 0 && here && here->located && port && port->bank() == deviceBank && port->program() == (int) bi) { juce::Path t; t.addTriangle(colX(1) - 17, y + h * 0.5f - 5, colX(1) - 17, y + h * 0.5f + 5, colX(1) - 9, y + h * 0.5f); gr.setColour(juce::Colour(0xff02EBBA)); gr.fillPath(t); }   // the patch that plays now
             gr.setColour(juce::Colour(0xffE8EAF0)); gr.drawText(jstr(lib::nameOf(e.raw)), Rect(colX(1), y, colW(1), h), juce::Justification::centredLeft, true);
             gr.setColour(juce::Colour(0xffAEB5C2));
             gr.drawText(jstr(e.meta.category), Rect(colX(2), y, colW(2), h), juce::Justification::centredLeft, true);
@@ -317,9 +356,17 @@ private:
     void doUndo() { if (editor.undo()) edited("Undone"); }
     void doRedo() { if (editor.redo()) edited("Redone"); }
 
+    // ----- playing a patch of the list -----
+    void loadRow(int v)
+    {
+        const int bi = bankIndex(v); if (bi < 0 || port == nullptr) return; if (busy()) { status("Still busy with the UltraNova. Wait for it to finish."); return; }
+        if (deviceBank >= 0) { if (onLoad) onLoad(deviceBank, bi); status("Playing " + letter(deviceBank) + " " + juce::String(bi).paddedLeft('0', 3) + " \"" + jstr(lib::nameOf(editor.bank[(size_t) bi].raw)) + "\" on the UltraNova."); return; }
+        audition(v);
+    }
+    void loadSoon() { const int n = ++loadCount; juce::Timer::callAfterDelay(180, [safe = juce::Component::SafePointer<LibraryView>(this), n] { if (safe && safe->loadCount == n) safe->loadRow(safe->selRow); }); }   // holding an arrow key loads only the last one
     void toolbar(const juce::String& k)
     {
-        if (k == "prev") moveSelection(-1); else if (k == "next") moveSelection(1);
+        if (k == "prev") { moveSelection(-1); loadSoon(); } else if (k == "next") { moveSelection(1); loadSoon(); }
         else if (k == "newfolder") newFolder(); else if (k == "newbank") newBank();
         else if (k == "undo") doUndo(); else if (k == "redo") doRedo();
         else if (k == "grab") startRead(false, 0);
@@ -343,7 +390,7 @@ private:
         if (writer.busy()) { tickWriter(); return; }
         const int before = reader.index; reader.tick(nowMs(), *port); using S = dev::Reader::State;
         if (reader.state == S::Busy) { if (reader.index != before) status("Reading bank " + juce::String::charToString((juce::juce_wchar) ('A' + reader.bank)) + ": " + juce::String(reader.index) + " of 128"); return; }
-        stopTimer(); writeLog();
+        stopTimer(); writeLog(); const bool failed = reader.state == S::Failed; if (failed) { queue.clear(); if (saving) saving = false; }
         if (reader.state == S::Failed)
         {
             if (blocksRun && blocksRun() == blocksAtStart) { status("No audio is running, so no MIDI moves. Choose an audio output in the app's audio settings (or press play in the DAW)."); return; }
@@ -352,9 +399,9 @@ private:
             status("No answer from the UltraNova" + got + ". Check that both MIDI input and output are set to it, and close the Novation apps."); return;
         }
         lib::Bank b; for (auto& r : reader.patches) b.push_back({ r, {} }); std::error_code ec; lib::fs::path file;
-        if (reader.wholeBank) { if (synth) { synth->bank[(size_t) reader.bank] = b; synth->known[(size_t) reader.bank] = true; } showSynthBank(reader.bank, true); status(afterRead.isNotEmpty() ? afterRead : "Bank " + letter(reader.bank) + " of the UltraNova. Right-click a patch or the bank for more."); afterRead.clear(); return; }
+        if (reader.wholeBank) { if (synth) { synth->bank[(size_t) reader.bank] = b; synth->known[(size_t) reader.bank] = true; synth->save(reader.bank); } showSynthBank(reader.bank, true); status(afterRead.isNotEmpty() ? afterRead : "Bank " + letter(reader.bank) + " of the UltraNova. Right-click a patch or the bank for more."); afterRead.clear(); if (!queue.empty()) { const auto rest = queue; juce::Timer::callAfterDelay(50, [safe = juce::Component::SafePointer<LibraryView>(this), rest] { if (safe) { safe->queue.clear(); safe->readBanks(rest); } }); } return; }
         {
-            port->applyPatch(reader.patches.front()); if (onPatchName) onPatchName(jstr(lib::nameOf(reader.patches.front()))); const auto dir = root / "Grabbed Patches"; lib::fs::create_directories(dir, ec); file = dir / "Grabbed.syx";
+            if (onSound) onSound(reader.patches.front(), true); if (saving) { saving = false; saveDialog(reader.patches.front()); return; } const auto dir = root / "Grabbed Patches"; lib::fs::create_directories(dir, ec); file = dir / "Grabbed.syx";
             for (int i = 2; ; ++i) { auto l = lib::readBank(file); if (!l.ok) break; if (l.bank.size() < lib::kMaxBank && l.info.rejected == 0) { l.bank.push_back(b.front()); b = l.bank; break; } file = dir / ("Grabbed " + std::to_string(i) + ".syx"); }
         }
         const bool ok = lib::writeBank(file, b) && lib::readBank(file).bank.size() == b.size(); search.setText({}, false); reload(); if (ok) selectByPath(file);
@@ -377,7 +424,7 @@ private:
         if (port == nullptr) { status("No connection to a synth."); return; }
         if (busy() && !haveIt) { status("Still busy with the UltraNova. Wait for it to finish."); return; }
         deviceBank = b; selPath.clear(); openFile.clear(); editor = {}; selRow = -1; rowTop = 0; for (size_t i = 0; i < items.size(); ++i) if (items[i].k == Item::Device && items[i].deviceBank == b) selItem = (int) i;
-        if (synth && synth->known[(size_t) b]) { editor.bank = synth->bank[(size_t) b]; selRow = editor.bank.empty() ? -1 : 0; status("Bank " + letter(b) + " of the UltraNova, as read earlier. Right-click the bank to read it again."); }
+        if (synth && synth->known[(size_t) b]) { editor.bank = synth->bank[(size_t) b]; selRow = editor.bank.empty() ? -1 : 0; status("Bank " + letter(b) + " of the UltraNova, as read " + synth->when(b) + ". Double-click a patch to play it. Right-click the bank to read it again."); }
         else if (!haveIt) startRead(true, b);
         rebuildView(); repaint();
     }
@@ -413,9 +460,9 @@ private:
         }
         if (writer.state == W::Writing) { const auto t = "Storing in bank " + letter(writer.bank) + ": " + juce::String(writer.written) + " of " + juce::String(n) + ". Leave the synth on."; if (t != status_) status(t); return; }
         stopTimer(); writeStoreLog(); const int b = writer.bank;
-        if (synth) synth->known[(size_t) b] = false;
-        reload();
-        if (writer.state == W::Done) { if (deviceBank == b) startRead(true, b); afterRead = "Stored and checked " + juce::String(n) + (n == 1 ? " patch" : " patches") + " in bank " + letter(b) + ". The old ones are in Backups, " + backupName + "."; status(afterRead); if (deviceBank != b) afterRead.clear(); return; }
+        const bool one = writer.state == W::Done && n == 1 && synth && synth->known[(size_t) b]; if (one) synth->put(b, writer.first, writer.patches.front()); else if (synth) synth->known[(size_t) b] = false;
+        reload(); if (one && (deviceBank == b || saved)) { showSynthBank(b, true); selRow = writer.first; }
+        if (writer.state == W::Done) { if (deviceBank == b && !one) startRead(true, b); afterRead = "Stored and checked " + juce::String(n) + (n == 1 ? " patch" : " patches") + " in bank " + letter(b) + ". The old ones are in Backups, " + backupName + "."; status(afterRead); if (deviceBank != b || one) afterRead.clear(); if (one && onLoad && saved) onLoad(b, writer.first); saved = false; return; }
         if (blocksRun && blocksRun() == blocksAtStart) status("No audio is running, so no MIDI moves. Nothing was stored.");
         else if (backupName.isEmpty()) status(writer.old.empty() ? "The UltraNova did not answer, so nothing was stored." : "The backup could not be written, so nothing was stored.");
         else { storeFailed();
@@ -495,7 +542,7 @@ private:
     {
         const int bi = bankIndex(v); if (bi < 0 || port == nullptr) return; const auto& raw = editor.bank[(size_t) bi].raw;
         if (!port->sendSysex(dev::forEditBuffer(raw))) { status("The last message is still waiting to go out. Try again."); return; }
-        port->applyPatch(raw); if (onPatchName) onPatchName(jstr(lib::nameOf(raw))); status("Sent \"" + jstr(lib::nameOf(raw)) + "\" to the synth's edit buffer. Nothing is stored.");
+        if (onSound) onSound(raw, false); status("Playing \"" + jstr(lib::nameOf(raw)) + "\" on the UltraNova. It is not stored there: use Save or To synth to keep it.");
     }
 
     lib::fs::path targetFolder() const
@@ -596,9 +643,9 @@ private:
         if (has)
         {
             const int bi = bankIndex(v); const auto meta = editor.bank[(size_t) bi].meta;
-            if (deviceBank >= 0) { m.addItem(9, "Try on the UltraNova (stores nothing)", port != nullptr); m.addItem(10, "Copy to my computer (Grabbed Patches)"); m.addItem(6, "Export this patch as .syx..."); m.addItem(11, "Import a .syx patch into this slot...", !busy()); m.addSeparator(); m.addItem(8, "Export the bank as .syx..."); }
+            if (deviceBank >= 0) { m.addItem(9, "Play on the UltraNova", port != nullptr); m.addItem(10, "Copy to my computer (Grabbed Patches)"); m.addItem(6, "Export this patch as .syx..."); m.addItem(11, "Import a .syx patch into this slot...", !busy()); m.addSeparator(); m.addItem(8, "Export the bank as .syx..."); }
             else {
-            m.addItem(9, "Try on the UltraNova (edit buffer only, stores nothing)", port != nullptr); m.addSeparator();
+            m.addItem(9, "Play on the UltraNova (stores nothing)", port != nullptr); m.addSeparator();
             m.addItem(1, "Rename..."); m.addItem(2, meta.star ? "Remove favourite" : "Mark as favourite");
             juce::PopupMenu cat; cat.addItem(100, "None", true, meta.category.empty()); for (size_t i = 0; i < lib::categories().size(); ++i) cat.addItem(101 + (int) i, lib::categories()[i], true, meta.category == lib::categories()[i]); cat.addSeparator(); cat.addItem(199, "Other...");
             juce::PopupMenu gen; gen.addItem(200, "None", true, meta.genre.empty()); for (size_t i = 0; i < lib::genres().size(); ++i) gen.addItem(201 + (int) i, lib::genres()[i], true, meta.genre == lib::genres()[i]); gen.addSeparator(); gen.addItem(299, "Other...");
@@ -618,7 +665,7 @@ private:
         if (r >= 20 && r < 24) { storeOne(v, r - 20); return; }
         if (r == 10 && bi >= 0) { lib::Bank one; one.push_back(editor.bank[(size_t) bi]); const auto n = saveCopy(one, "Grabbed Patches", jstr(lib::nameOf(one.front().raw))); reload(); status(n.isEmpty() ? juce::String("Could not write the file.") : "Copied to Grabbed Patches as " + n + "."); return; }
         if (r == 11) { selRow = v; chooseFile([this](const juce::File& f) { fileToSynth(f, deviceBank); }); return; }
-        if (r == 9) audition(v);
+        if (r == 9) loadRow(v);
         else if (r == 1) renameRow(v);
         else if (r == 2) toggleStar(v);
         else if (r == 3 && bi >= 0) { if (editor.move((size_t) bi, -1)) { edited("Moved up"); selRow = juce::jmax(0, selRow - 1); } }
@@ -660,6 +707,7 @@ private:
     std::map<juce::String, Rect> g; std::function<juce::Font(float)> font; lib::fs::path root, selPath, openFile;
     std::vector<lib::Node> nodes; std::vector<Item> items; std::vector<int> view; lib::BankEditor editor;
     int selItem = 0, selRow = -1, treeTop = 0, rowTop = 0; bool dropHint = false; juce::Point<float> hover { -1, -1 }; juce::String status_;
+    std::vector<int> queue; bool saving = false, saved = false; int loadCount = 0, saveBank = 3, saveSlot = 0;
     juce::TextEditor search; std::unique_ptr<juce::FileChooser> chooser; dev::Reader reader; dev::Writer writer; int deviceBank = -1; juce::String backupName, afterRead; juce::uint32 blocksAtStart = 0; juce::SharedResourcePointer<DialogLook> dlook;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LibraryView)
 };

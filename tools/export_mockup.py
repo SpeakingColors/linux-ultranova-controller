@@ -101,7 +101,12 @@ TEXTJS = r"""(key) => {
   const matrixRows = []; if (key === 'mod') { const hd = [...root.querySelectorAll('span')].find(d => d.children.length === 0 && d.textContent.trim() === 'Destination' && d.parentElement.children.length === 6); const sec = hd && hd.closest('section'); if (sec) [...sec.children].slice(1).forEach(row => { const k = [...row.children]; if (k.length !== 6 || !/^\d+$/.test(k[0].textContent.trim())) return; const rr = c => { const r = c.getBoundingClientRect(); return { x: +(r.left - rb.left).toFixed(1), y: +(r.top - rb.top).toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) }; };
     const rowBg = getComputedStyle(row).backgroundColor, sel = (getComputedStyle(row).outlineStyle !== 'none');
     matrixRows.push({ slot: parseInt(k[0].textContent), sel, bg: rowBg, c: [rr(k[1]), rr(k[2]), rr(k[3]), rr(k[4]), rr(k[5])] }); for (let i = 1; i < 6; i++) k[i].style.visibility = 'hidden'; }); }
-  return { runs, dials, navIcons, navBars, faders, bars, env, filterDials, lfoWins, routeTiles, matrixRows };
+  // Menu rows whose summary follows the sound: the art keeps the row, the plugin draws the summary
+  const navRows = []; document.querySelectorAll('nav a[href]').forEach(a => { const sp = a.querySelector('span'), t = sp ? sp.textContent.trim() : ''; if (!['Voice', 'Filter 1', 'Filter 2', 'Modulation', 'Envelopes', 'LFOs', 'Animate', 'Effects'].includes(t)) return;
+    const c = sp.nextElementSibling; if (!c) return; const r = a.getBoundingClientRect(); navRows.push({ label: t, x: +(r.left - rb.left).toFixed(1), y: +(r.top - rb.top).toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) }); c.style.visibility = 'hidden'; });
+  // New and Save go last, so the numbers of the other texts stay what they were
+  const late = runs.filter(r => r.x < 330 && r.y < 90 && ['New', 'Save'].includes(r.t)); late.forEach(r => { runs.splice(runs.indexOf(r), 1); runs.push(r); });
+  return { navRows, runs, dials, navIcons, navBars, faders, bars, env, filterDials, lfoWins, routeTiles, matrixRows };
 }"""
 HIDE_TEXT = "*{color:transparent !important;text-shadow:none !important;-webkit-text-fill-color:transparent !important} svg text{display:none !important}"
 
@@ -112,7 +117,7 @@ with sync_playwright() as p:
         pg.goto("file://%s/docs/mockups/%s.dc.html?nostrip" % (root, name)); pg.add_style_tag(content=FONTS)
         pg.wait_for_timeout(1500); pg.evaluate("document.fonts.ready"); pg.wait_for_timeout(500)
         info = pg.evaluate(JS, [760, 1348])
-        tx = pg.evaluate(TEXTJS, key); info["runs"] = tx["runs"]; info["dials"] = tx["dials"]; info["navIcons"] = tx["navIcons"]; info["navBars"] = tx["navBars"]; info["faders"] = tx["faders"]; info["bars"] = tx["bars"]; info["env"] = tx["env"]; info["filterDials"] = tx["filterDials"]; info["lfoWins"] = tx["lfoWins"]; info["routeTiles"] = tx["routeTiles"]; info["matrixRows"] = tx["matrixRows"]
+        tx = pg.evaluate(TEXTJS, key); info["runs"] = tx["runs"]; info["navRows"] = tx["navRows"]; info["dials"] = tx["dials"]; info["navIcons"] = tx["navIcons"]; info["navBars"] = tx["navBars"]; info["faders"] = tx["faders"]; info["bars"] = tx["bars"]; info["env"] = tx["env"]; info["filterDials"] = tx["filterDials"]; info["lfoWins"] = tx["lfoWins"]; info["routeTiles"] = tx["routeTiles"]; info["matrixRows"] = tx["matrixRows"]
         pg.add_style_tag(content=HIDE_TEXT); pg.wait_for_timeout(200)
         el = pg.query_selector("x-dc > :last-child")
         el.screenshot(path=os.path.join(root, "assets/ui/%s.png" % key))

@@ -46,16 +46,19 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - If something goes wrong, device-log.txt in the library folder holds the last reading and store-log.txt the last storing. It never leaves your computer.
 - Your patch banks are ordinary .syx files in a library folder (default: Studio 87/UltraNova Controller/library in your user data folder; right-click the tree, Choose library folder, to change it). Every change is saved to the file at once. Undo and Redo (Ctrl+Z, Ctrl+Y) step through the edits of the open bank.
 - Tree on the left: folders and banks. Click a bank to open it; the list shows up to 128 patches with name, category, genre and a favourite star. The search box filters by name, category or genre.
-- Double-click a patch to rename it (16 characters). Right-click a patch: category, genre, favourite, move up or down, remove from the bank, export as .syx. Right-click the tree: new folder, new bank, import a .syx file, rename, move to the trash, export a bank, backup the whole library, restore from a backup, show the folder.
+- Double-click a patch to play it on the synth (Enter does the same; the arrow keys, Previous and Next play the neighbours). The green arrow marks the patch that plays now. F2 renames. Right-click a patch: play, rename, category, genre, favourite, move up or down, remove from the bank, export as .syx. Right-click the tree: new folder, new bank, import a .syx file, rename, move to the trash, export a bank, backup the whole library, restore from a backup, show the folder.
 - Drop .syx files on the list: onto an open bank they are added to it, otherwise each file becomes a new bank in the selected folder. Files that are not UltraNova patch dumps are skipped and the message line says how many.
 - Category, genre and favourites are stored in a small .meta file next to each bank; they follow the patch even if you reorder the bank in another program. The patch bytes themselves are never read or changed except the name and, when a bank is exported, the slot number.
 - Backup copies the library folder to a new folder named UltraNova-library-<date>. Restore never deletes or overwrites: a file that differs is added as "<name> (restored)".
-- Not available yet: Reset (Init).
+- What was read from the synth's banks is kept on your computer, so the names are there the next time. Right-click a bank to read it again.
 
 # Header and settings
-- The blue display shows the synth's current patch. In the standalone app it is read when the window opens; the dot at the bottom left turns green once the synth has answered. In a DAW press Grab or Send to Librarian, so your project's saved values are never replaced by surprise.
-- Patch Up and Patch Down step through the patches of the bank the synth is on. When you change the patch on the synth, the window follows.
+- The blue display shows the synth's current patch. In the standalone app it is read when the window opens; the dot at the bottom left turns green once the synth has answered. In a DAW only its name is read when a saved project opens, so your saved values are never replaced by surprise. Click the display to choose any patch by name from the four banks.
+- Patch Up and Patch Down step through all four banks, A 000 to D 127. When you change the patch on the synth, the window follows.
+- Save stores the sound you are playing under a name in any slot; the old patch is saved in Backups first, and Memory Protect on the synth must be Off. New starts a plain sound and stores nothing.
 - Send to Librarian grabs the current sound; Launch Librarian opens the Librarian page. Last Parameter shows the control that moved last, on the synth or on the screen.
+- Animate page: the blue boxes choose what each of the 8 tweak knobs controls (it belongs to the sound: press Save to keep it), and the knobs below control it. The two rows of pads show and choose which envelopes and modulation slots react to touching a knob.
+- Sound box at the bottom: the number is the delay added to bring the synth's USB sound into the DAW. Listen to the USB sound or to the cables, not both at once. A smaller audio buffer in the DAW shortens the wait.
 - Gear button: MIDI channels, Send all, and every control in pages with search and groups.
 
 # Window

@@ -40,6 +40,17 @@ inline Raw forSlot(Raw r, int bank /*0..3*/, int slot) { if (!isPatch(r) || bank
 // How many bytes of name and sound differ (header bytes are the synth's business).
 inline int soundDiff(const Raw& a, const Raw& b) { if (a.size() != lib::kPatchSize || b.size() != a.size()) return 999; int n = 0; for (size_t i = lib::kNameOff; i < lib::kDataEnd; ++i) n += a[i] != b[i]; return n; }
 
+// Patch numbers run through all four banks: 0 = A 000, 511 = D 127.
+inline int stepped(int bank, int slot, int d) { const int all = lib::kMaxBank * 4; return (((bank * int(lib::kMaxBank) + slot + d) % all) + all) % all; }
+// Finds a sound among banks that were read before: bank * 128 + slot, or -1 when it is not there or there more than once.
+template <class Banks> int whereIs(const Raw& r, const Banks& banks)
+{
+    int at = -1; if (!isPatch(r)) return -1;
+    for (int b = 0; b < 4; ++b) for (size_t i = 0; i < banks[size_t(b)].size(); ++i) if (soundDiff(banks[size_t(b)][i].raw, r) == 0) { if (at >= 0) return -1; at = b * int(lib::kMaxBank) + int(i); }
+    return at;
+}
+Raw initPatch();
+
 inline int valueOf(const Raw& r, const PatchByte& m)
 {
     if (m.width == 14) return r[m.byte] << 7 | r[size_t(m.byte) + 1];
@@ -61,7 +72,9 @@ struct Port
     // Which patch slot the synth is on. -1 until it told us (program change) or we chose one.
     virtual int program() { return -1; }
     virtual unsigned programSeq() { return 0; }  // counts program changes heard from the synth
-    virtual void selectProgram(int) {}           // program change in the bank the synth is on
+    virtual int bank() { return -1; }            // 0..3 = A..D, -1 until the synth or we said so
+    virtual void selectPatch(int /*bank, -1 = stay*/, int /*slot*/) {}   // bank select (CC 32: 1 = A) and program change
+    virtual void locate(int /*bank*/, int /*slot*/) {}                  // we found out where the synth is; sends nothing
     virtual void queryProgram() {}               // asks the synth to announce its patch
     // Global and audio settings (NRPN 64:x). -1 until the synth sent the value or we set it: never show a guess.
     virtual int global(const std::string&) { return -1; }
@@ -167,4 +180,29 @@ public:
 private:
     Reader reader; int phase = 0, tries = 0; long long at = 0, at0 = 0;
 };
+
+// A plain starting sound made here: one saw, both filters open, no effects. Every value not listed is 0; amounts that go both ways rest at 64.
+inline Raw initPatch()
+{
+    Raw r(lib::kPatchSize, 0); const uint8_t head[9] = { 0xF0, 0x00, 0x20, 0x29, 0x03, 0x01, 0x7F, 0x00, 0x20 }; std::copy(head, head + 9, r.begin()); r[9] = 0x10; r.back() = 0xF7;
+    const char* name = "New Sound"; for (size_t i = 0, n = 9; i < lib::kNameLen; ++i) r[lib::kNameOff + i] = uint8_t(i < n ? name[i] : ' ');
+    auto put = [&r](const std::string& id, int v) { for (auto& m : kPatchMap) if (id == m.id) { if (m.width == 14) { r[m.byte] = uint8_t(v >> 7); r[size_t(m.byte) + 1] = uint8_t(v & 127); } else r[m.byte] = uint8_t((r[m.byte] & ~(((1 << m.width) - 1) << m.shift)) | (v << m.shift)); return; } };
+    auto nr = [&put](int bank, int num, int v) { put("nrpn_" + std::to_string(bank) + "_" + std::to_string(num), v); };
+    for (int b : { 83, 105, 109, 315, 316, 334 }) r[size_t(b)] = 64;                                     // centred values our map has no name for
+    for (int c : { 9, 21, 26, 27, 31, 37, 39, 43, 48, 49, 59, 78, 79, 86, 87, 91, 92, 93, 94, 95, 108, 109, 112, 113, 114 }) put("cc_" + std::to_string(c), 64);
+    for (int c : { 28, 40, 50 }) put("cc_" + std::to_string(c), 66);                                      // pitch wheel: two semitones
+    for (int c : { 20, 23, 30, 34, 42, 45, 51, 8, 74, 83, 70, 110, 116 }) put("cc_" + std::to_string(c), 127);
+    put("cc_3", 2); put("cc_15", 20); put("cc_76", 64); put("cc_19", 2); put("cc_29", 2); put("cc_41", 2);   // polyphonic, saw on all three (only Osc 1 is up in the mixer)
+    put("cc_60", 3); put("cc_68", 3); put("cc_82", 3); put("cc_69", 127); put("cc_84", 127); put("cc_88", 40);
+    put("cc_105", 63); put("cc_106", 60); put("cc_73", 2); put("cc_75", 90); put("cc_72", 30);
+    for (int a : { 1, 15, 29, 43, 57 })                           // filter envelope and envelopes 3 to 6: attack, decay, sustain, release follow each other
+    { nr(0, a, 4); nr(0, a + 1, 70); nr(0, a + 2, 64); nr(0, a + 3, 40); nr(0, a + 4, 64); nr(0, a + 5, 127); nr(0, a + 7, 64); nr(0, a + 8, 64); nr(0, a + 9, 64); nr(0, a + 11, 127); }
+    nr(0, 0, 64); for (int l : { 76, 85, 94 }) nr(0, l, 64); nr(0, 97, 1); for (int e = 104; e <= 109; ++e) nr(0, e, 64);
+    for (int c : { 110, 116 }) { nr(0, c, 10); nr(0, c + 1, 44); nr(0, c + 3, 64); nr(0, c + 4, 32); nr(0, c + 5, 127); }
+    for (int d : { 1, 4 }) { nr(1, d, 100); nr(1, d + 1, 64); } for (int d : { 6, 12 }) { nr(1, d, 64); nr(1, d + 2, 64); nr(1, d + 3, 127); }
+    for (int d : { 18, 21 }) { nr(1, d, 4); nr(1, d + 1, 90); nr(1, d + 2, 64); } for (int d : { 24, 30, 36, 42 }) { nr(1, d, 1); nr(1, d + 1, 20); nr(1, d + 3, 74); nr(1, d + 4, 64); nr(1, d + 5, 64); }
+    nr(1, 49, 7); nr(1, 51, 127); nr(1, 52, 16); nr(1, 53, 64); nr(1, 54, 64); nr(1, 56, 64); nr(1, 57, 127); nr(1, 58, 40); nr(1, 63, 3); nr(1, 64, 64); nr(2, 63, 140);
+    for (int k = 0; k < 20; ++k) nr(k < 9 ? 1 : 2, k < 9 ? 86 + 5 * k : 5 * (k - 9) + 3, 64);         // modulation depths
+    return r;
+}
 }

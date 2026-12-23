@@ -71,6 +71,10 @@ int main(int argc, char** argv)
     }
     CHECK(count > 400);
     { auto p = patch(0, 0, 0, 5); p[447] = 1; p[448] = 12; p[451] = 0x2B; p[46] = 33; std::map<std::string, int> v; dev::forEachValue(p, [&](const char* id, int x) { v[id] = x; }); CHECK(v["nrpn_2_63"] == 140 && v["nrpn_5_0"] == 3 && v["nrpn_5_1"] == 5 && v["cc_19"] == 33); }
+    // moving through the four banks, finding a sound in them, and our own starting sound
+    CHECK(dev::stepped(3, 127, 1) == 0 && dev::stepped(0, 0, -1) == 511 && dev::stepped(1, 127, 1) == 256 && dev::stepped(2, 5, -1) == 260);
+    { std::array<lib::Bank, 4> k; for (int i = 0; i < 128; ++i) k[1].push_back({ patch(1, 0, i, 500u + unsigned(i)), {} }); CHECK(dev::whereIs(patch(0, 0, 9, 509), k) == 137 && dev::whereIs(patch(0, 0, 9, 9), k) == -1); k[2].push_back(k[1][9]); CHECK(dev::whereIs(patch(0, 0, 9, 509), k) == -1); }
+    { auto p = dev::initPatch(); CHECK(dev::isPatch(p) && p[7] == 0 && lib::nameOf(p) == "New Sound"); std::map<std::string, int> v; dev::forEachValue(p, [&](const char* id, int x) { v[id] = x; }); CHECK(v["cc_74"] == 127 && v["cc_51"] == 127 && v["cc_52"] == 0 && v["cc_19"] == 2 && v["nrpn_2_63"] == 140 && v["nrpn_1_86"] == 64); for (auto& [id, x] : v) CHECK(ids.count(id) && x <= ids[id].maxV); }
     if (fails) { std::printf("%d check(s) failed\n", fails); return 1; }
     std::printf("device tests passed\n"); return 0;
 }

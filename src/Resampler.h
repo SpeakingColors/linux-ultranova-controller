@@ -31,7 +31,7 @@ public:
             }
             for (int k = 0; k < kTaps; ++k) t[k] = float(t[k] / sum);
         }
-        target = double(std::max(sourceBlock, int(std::ceil(targetBlock * ratio)))) + sourceBlock * 1.6 + kTaps + 32; rate = sourceRate;
+        target = double(std::max(sourceBlock, int(std::ceil(targetBlock * ratio)))) + sourceBlock * 1.6 + kTaps + 32; rate = sourceRate; most = target + rate * 0.08; grow = std::max(64.0, sourceBlock * 0.5); delay.store(float(target / rate * 1000.0));
         written.store(0); pos = 0; running = false; smooth = target; gain = 0; underruns = 0;
     }
     void write(const float* l, const float* r, int n)
@@ -52,7 +52,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const int64_t at = int64_t(pos);
-            if (double(at) + kTaps / 2 + 1 >= w) { running = false; ++underruns; break; }                // nothing left: wait until there is enough again
+            if (double(at) + kTaps / 2 + 1 >= w) { running = false; underruns.fetch_add(1); target = std::min(most, target + grow); delay.store(float(target / rate * 1000.0)); break; }   // the source delivers in bigger lumps than it said: keep more in store from now on
             const double fr = (pos - double(at)) * kPhases; const int p = int(fr); const float mix = float(fr - p); const float *a = &table[size_t(p * kTaps)], *b = a + kTaps; float sl = 0, sr = 0;
             for (int k = 0; k < kTaps; ++k) { const float c = a[k] + (b[k] - a[k]) * mix; const size_t q = size_t((at + k - kTaps / 2 + 1) & (kRing - 1)); sl += c * ring[0][q]; sr += c * ring[1][q]; }
             gain = std::min(1.0f, gain + fade); sl *= gain; sr *= gain; l[i] += sl; if (r) r[i] += sr; peak = std::max(peak, std::max(std::abs(sl), std::abs(sr))); pos += step;
@@ -60,8 +60,9 @@ public:
         return peak;
     }
     double delaySamples() const { return (target) / ratio; }
-    int underruns = 0;
+    std::atomic<float> delay { 0 };   // milliseconds
+    std::atomic<int> underruns { 0 }; uint64_t framesIn() const { return written.load(std::memory_order_relaxed); }
 private:
-    std::array<std::vector<float>, 2> ring; std::vector<float> table; std::atomic<uint64_t> written { 0 }; double ratio = 1, pos = 0, target = 0, smooth = 0, rate = 48000, pi = 3.14159265358979; bool running = false; float gain = 0;
+    std::array<std::vector<float>, 2> ring; std::vector<float> table; std::atomic<uint64_t> written { 0 }; double most = 0, grow = 0, ratio = 1, pos = 0, target = 0, smooth = 0, rate = 48000, pi = 3.14159265358979; bool running = false; float gain = 0;
 };
 }
