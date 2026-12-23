@@ -399,11 +399,7 @@ private:
         const int n = (int) list.size(); const auto range = n == 1 ? "slot " + juce::String(slot).paddedLeft('0', 3) : "slots " + juce::String(slot).paddedLeft('0', 3) + " to " + juce::String(slot + n - 1).paddedLeft('0', 3);
         auto safe = juce::Component::SafePointer<LibraryView>(this);
         confirm("Store in the UltraNova", what + " will replace bank " + letter(b) + ", " + range + ", in the synth.\n\nThe patches there now are saved first in the Backups folder.\nOn the synth, GLOBAL page 1, Protect must be Off.", "Back up and store", [safe, list, b, slot]
-        {
-            if (!safe || safe->port == nullptr || safe->busy()) return;
-            if (safe->linkBusy && safe->linkBusy()) { safe->status("The synth is answering another request. Try again."); return; }
-            safe->blocksAtStart = safe->blocksRun ? safe->blocksRun() : 0; safe->writer.start(b, slot, list, nowMs(), *safe->port); safe->status("Backing up bank " + letter(b) + "..."); safe->startTimer(15);
-        });
+        { if (safe) safe->beginStore(list, b, slot); });
     }
     void tickWriter()
     {
@@ -422,14 +418,32 @@ private:
         if (writer.state == W::Done) { if (deviceBank == b) startRead(true, b); afterRead = "Stored and checked " + juce::String(n) + (n == 1 ? " patch" : " patches") + " in bank " + letter(b) + ". The old ones are in Backups, " + backupName + "."; status(afterRead); if (deviceBank != b) afterRead.clear(); return; }
         if (blocksRun && blocksRun() == blocksAtStart) status("No audio is running, so no MIDI moves. Nothing was stored.");
         else if (backupName.isEmpty()) status(writer.old.empty() ? "The UltraNova did not answer, so nothing was stored." : "The backup could not be written, so nothing was stored.");
-        else status("Stopped at slot " + juce::String(writer.first + writer.written).paddedLeft('0', 3) + ": the synth did not keep the patch. Set Protect to Off (GLOBAL button, page 1) and try again. " + juce::String(writer.written) + " stored; the old ones are in Backups.");
+        else { storeFailed();
+        status("Stopped at slot " + juce::String(writer.first + writer.written).paddedLeft('0', 3) + ": the synth did not keep the patch. Set Protect to Off (GLOBAL button, page 1) and try again. " + juce::String(writer.written) + " stored; the old ones are in Backups."); }
         backupName.clear();
+    }
+    void keepCopy(const std::vector<lib::Raw>& list, const juce::String& name)   // an imported bank also stays on the computer, once
+    {
+        lib::Bank b; for (auto& r : list) { if (b.size() >= lib::kMaxBank) break; b.push_back({ r, {} }); }
+        std::error_code ec; if (lib::fs::exists(root / "My Patches" / lib::fs::u8path(lib::safeFileName(name.toStdString()) + ".syx"), ec)) return; saveCopy(b, "My Patches", name); reload();
+    }
+    void storeFailed()
+    {
+        auto safe = juce::Component::SafePointer<LibraryView>(this); const auto list = writer.patches; const int b = writer.bank, slot = writer.first, done = writer.written;
+        confirm("The UltraNova did not store it", juce::String(done == 0 ? "Nothing changed in the synth." : juce::String(done) + " patches were stored before it stopped.") + "\n\nThe usual cause is Memory Protect. On the synth itself:\n1. Press the GLOBAL button.\n2. On page 1, turn the first knob until Protect says Off.\n3. Press Try again.\n\nYour patches stay in My Patches on this computer.", "Try again",
+            [safe, list, b, slot] { if (safe) safe->beginStore(list, b, slot); });
+    }
+    void beginStore(const std::vector<lib::Raw>& list, int b, int slot)
+    {
+        if (port == nullptr || busy()) return;
+        if (linkBusy && linkBusy()) { status("The synth is answering another request. Try again."); return; }
+        blocksAtStart = blocksRun ? blocksRun() : 0; writer.start(b, slot, list, nowMs(), *port); status("Backing up bank " + letter(b) + "..."); startTimer(15);
     }
     void writeStoreLog()
     {
-        const bool ok = writer.state == dev::Writer::State::Done; const size_t i = juce::jmin((size_t) writer.written, writer.patches.size() - 1);
+        const bool ok = writer.state == dev::Writer::State::Done; 
         std::string s = "UltraNova Controller, last store\nresult: " + std::string(ok ? "ok" : "failed") + "\nbank: " + std::string(1, char('A' + writer.bank)) + "\nfirst slot: " + std::to_string(writer.first) + "\nstored: " + std::to_string(writer.written) + " of " + std::to_string(writer.patches.size()) + "\nvalues tidied by the synth in: " + std::to_string(writer.adjusted)
-                      + (ok ? "" : "\nsent: " + dev::hex(dev::forSlot(writer.patches[i], writer.bank, writer.first + int(i))) + "\nread back: " + dev::hex(writer.oddReply)) + "\n";
+                      + "\nheader: " + (writer.synthHeader ? "synth" : "file") + "\nstatus reply: " + dev::hex(writer.status) + (ok ? "" : "\nsent: " + dev::hex(writer.lastSent) + "\nread back: " + dev::hex(writer.oddReply)) + "\n";
         lib::writeFileAtomic(root / "store-log.txt", s.data(), s.size());
     }
     std::vector<lib::Raw> openPatches() const { std::vector<lib::Raw> v; for (auto& e : editor.bank) v.push_back(e.raw); return v; }
@@ -449,6 +463,7 @@ private:
             prompt("Store in bank " + letter(b), "\"" + jstr(lib::nameOf(raw)) + "\" goes to slot (0 to 127):", juce::String(here), [safe, raw, b](const juce::String& t) { if (safe && t.trim().isNotEmpty() && t.trim().containsOnly("0123456789") && t.getIntValue() < 128) safe->store({ raw }, b, t.getIntValue(), "\"" + jstr(lib::nameOf(raw)) + "\""); });
             return;
         }
+        keepCopy(imp.patches, f.getFileNameWithoutExtension());
         store(imp.patches, b, 0, f.getFileName() + " (" + juce::String((int) juce::jmin((size_t) 128, imp.patches.size())) + " patches)");
     }
     void chooseFile(std::function<void(const juce::File&)> then)

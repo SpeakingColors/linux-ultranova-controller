@@ -7,7 +7,7 @@
 
 namespace unova
 {
-struct ParamItem { juce::AudioParameterInt* p = nullptr; juce::String name, group, address; bool tested = false; };
+struct ParamItem { juce::AudioParameterInt* p = nullptr; juce::String name, group, address; bool tested = false; std::function<bool()> unknown; };
 struct ParamsHooks { std::function<std::vector<ParamItem>()> items; std::function<void()> sendAll; juce::AudioParameterInt* sendChannel = nullptr; juce::AudioParameterInt* receiveChannel = nullptr; };
 
 class ParamsPage : public juce::Component, public juce::TooltipClient, private juce::Timer
@@ -42,7 +42,7 @@ public:
             g.setColour(juce::Colour(0xffE8EAF0)); g.setFont(font(12.0f)); g.drawText(it.name, c.withTrimmedLeft(8).withWidth(c.getWidth() - 152), juce::Justification::centredLeft, true);
             const auto b = bar(c).toFloat(); g.setColour(juce::Colour(0xff05070D)); g.fillRoundedRectangle(b, 3.0f);
             const float v = static_cast<const juce::RangedAudioParameter*>(it.p)->getValue(); if (v > 0) { g.setColour(juce::Colour(0xff6CC9F5)); g.fillRoundedRectangle(b.withWidth(juce::jmax(4.0f, b.getWidth() * v)), 3.0f); }
-            g.setColour(juce::Colour(0xffFFD100)); g.drawText(juce::String(it.p->get()), c.withLeft(c.getRight() - 48).withTrimmedRight(8), juce::Justification::centredRight, false);
+            g.setColour(juce::Colour(0xffFFD100)); g.drawText(it.unknown && it.unknown() ? juce::String("?") : it.address == "NRPN 64:0" ? juce::String(it.p->get() ? "On" : "Off") : juce::String(it.p->get()), c.withLeft(c.getRight() - 48).withTrimmedRight(8), juce::Justification::centredRight, false);
         }
         if (shown.empty()) { g.setColour(juce::Colour(0xffAEB5C2)); g.setFont(font(14.0f)); g.drawText("No control matches.", getLocalBounds(), juce::Justification::centred, false); }
     }

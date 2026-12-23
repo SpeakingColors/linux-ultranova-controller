@@ -33,6 +33,8 @@ inline Raw forFile(Raw r) { if (isPatch(r)) { r[7] = 0x01; r[8] &= 0x7E; r[11] =
 // The same patch addressed to the edit buffer: type 0, write flag off. Empty when r is not a patch.
 inline Raw forEditBuffer(Raw r) { if (!isPatch(r)) return {}; r[7] = 0x00; r[8] &= 0x7E; r[11] = 0; r[12] = 0; return r; }
 
+// Asks for the device status. The answer's layout is not known yet, so it is only written to the logs.
+inline Raw requestStatus() { return { 0xF0, 0x00, 0x20, 0x29, 0x03, 0x01, 0x7F, 0x60, 0x21, 0x00, 0x00, 0x00, 0x00, 0xF7 }; }
 // The patch addressed to a stored slot. Only Writer uses this.
 inline Raw forSlot(Raw r, int bank /*0..3*/, int slot) { if (!isPatch(r) || bank < 0 || bank > 3 || slot < 0 || slot > 127) return {}; r[7] = 0x01; r[8] = uint8_t((r[8] & 0x7F) | 0x01); r[11] = uint8_t(bank + 1); r[12] = uint8_t(slot); return r; }
 // How many bytes of name and sound differ (header bytes are the synth's business).
@@ -61,6 +63,9 @@ struct Port
     virtual unsigned programSeq() { return 0; }  // counts program changes heard from the synth
     virtual void selectProgram(int) {}           // program change in the bank the synth is on
     virtual void queryProgram() {}               // asks the synth to announce its patch
+    // Global and audio settings (NRPN 64:x). -1 until the synth sent the value or we set it: never show a guess.
+    virtual int global(const std::string&) { return -1; }
+    virtual void setGlobal(const std::string&, int) {}
     virtual unsigned heard() { return 0; }       // counts MIDI messages from the synth
     virtual std::pair<std::string, int> lastMoved() { return { {}, 0 }; }   // name and value of the last control that moved
 };
@@ -117,16 +122,16 @@ class Writer
 {
 public:
     enum class State { Idle, Reading, WaitForBackup, Writing, Done, Failed };
-    State state = State::Idle; int bank = 0, first = 0, written = 0, adjusted = 0; std::vector<Raw> patches, old; Raw oddReply;
+    State state = State::Idle; int bank = 0, first = 0, written = 0, adjusted = 0; std::vector<Raw> patches, old; Raw oddReply, status, lastSent; bool synthHeader = false;
     bool busy() const { return state == State::Reading || state == State::WaitForBackup || state == State::Writing; }
     void start(int b, int firstSlot, std::vector<Raw> list, long long now, Port& p)
     {
-        bank = b; first = firstSlot; written = adjusted = 0; old.clear(); oddReply.clear(); patches = std::move(list); state = State::Failed;
+        bank = b; first = firstSlot; written = adjusted = 0; old.clear(); oddReply.clear(); status.clear(); lastSent.clear(); synthHeader = false; at0 = 0; patches = std::move(list); state = State::Failed;
         if (b < 0 || b > 3 || firstSlot < 0 || patches.empty() || firstSlot + int(patches.size()) > 128) return;
         for (auto& r : patches) if (!isPatch(r)) return;
         state = State::Reading; reader.startRange(bank, first, int(patches.size()), now, p);
     }
-    void allow(bool backupIsSafe) { if (state == State::WaitForBackup) { state = backupIsSafe ? State::Writing : State::Failed; phase = 0; tries = 0; } }
+    void allow(bool backupIsSafe) { if (state == State::WaitForBackup) { state = backupIsSafe ? State::Writing : State::Failed; phase = -2; tries = 0; } }
     int read() const { return reader.index; }
     void tick(long long now, Port& p)
     {
@@ -139,17 +144,26 @@ public:
         }
         if (state != State::Writing) return;
         const int slot = first + written; const auto& want = patches[size_t(written)];
-        if (phase == 0) { if (p.sendSysex(forSlot(want, bank, slot))) { phase = 1; at = now; } else if (at0 == 0) at0 = now; else if (now - at0 > kReplyTimeoutMs) state = State::Failed; return; }
+        if (phase == -2) { if (p.sendSysex(requestStatus())) { phase = -1; at = now; } else if (at0 == 0) at0 = now; else if (now - at0 > kReplyTimeoutMs) state = State::Failed; return; }
+        if (phase == -1) { at0 = 0; Raw r; while (p.popSysex(r)) if (r != requestStatus() && !isPatch(r)) status = r; if (!status.empty() || now - at >= 400) phase = 0; return; }
+        if (phase == 0)
+        {
+            lastSent = forSlot(want, bank, slot); if (lastSent.empty()) { state = State::Failed; return; }
+            // Second attempt: older files carry other header bytes than the synth writes itself, so use the synth's own (from the patch it had in this slot).
+            if (synthHeader || tries > 0) { const auto& o = old[size_t(written)]; lastSent[8] = uint8_t((o[8] & 0x7F) | 1); lastSent[9] = o[9]; lastSent[10] = o[10]; }
+            if (p.sendSysex(lastSent)) { phase = 1; at = now; } else if (at0 == 0) at0 = now; else if (now - at0 > kReplyTimeoutMs) state = State::Failed;
+            return;
+        }
         at0 = 0;
-        if (phase == 1) { if (now - at >= kSettleMs) { reader.startRange(bank, slot, 1, now, p); phase = 2; } return; }
+        if (phase == 1) { if (now - at >= (tries > 0 ? kSlowSettleMs : kSettleMs)) { reader.startRange(bank, slot, 1, now, p); phase = 2; } return; }
         reader.tick(now, p); if (reader.state == Reader::State::Busy) return;
         const int d = reader.state == Reader::State::Done ? soundDiff(reader.patches.front(), want) : 999;
         const bool sameName = d < 999 && std::equal(want.begin() + long(lib::kNameOff), want.begin() + long(lib::kNameOff + lib::kNameLen), reader.patches.front().begin() + long(lib::kNameOff));
-        if (d == 0 || (sameName && d <= 8)) { adjusted += d > 0; ++written; phase = 0; tries = 0; if (written >= int(patches.size())) state = State::Done; return; }   // a few corrected bytes are the synth tidying a value
+        if (d == 0 || (sameName && d <= 8)) { adjusted += d > 0; synthHeader = synthHeader || tries > 0; ++written; phase = 0; tries = 0; if (written >= int(patches.size())) state = State::Done; return; }   // a few corrected bytes are the synth tidying a value
         if (++tries >= kTries) { if (reader.state == Reader::State::Done) oddReply = reader.patches.front(); state = State::Failed; return; }
         phase = 0;
     }
-    static constexpr int kSettleMs = 120;
+    static constexpr int kSettleMs = 120, kSlowSettleMs = 700;
 private:
     Reader reader; int phase = 0, tries = 0; long long at = 0, at0 = 0;
 };

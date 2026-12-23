@@ -39,8 +39,8 @@ public:
         auto inCh = std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ "midi_in_channel", 1 }, "MIDI input channel (0 = same as send)", 0, 16, 0,
                                                               juce::AudioParameterIntAttributes().withAutomatable(false));
         inChannelParam = inCh.get(); addParameter(inCh.release());
-        pending = std::make_unique<std::atomic<int>[]>(slots.size()); lastRecv = std::make_unique<std::atomic<int>[]>(slots.size()); incoming = std::make_unique<std::atomic<int>[]>(slots.size());
-        for (size_t i = 0; i < slots.size(); ++i) { pending[i] = -1; lastRecv[i] = -1; incoming[i] = -1; slots[i].param->addListener(this); }
+        pending = std::make_unique<std::atomic<int>[]>(slots.size()); lastRecv = std::make_unique<std::atomic<int>[]>(slots.size()); incoming = std::make_unique<std::atomic<int>[]>(slots.size()); known = std::make_unique<std::atomic<bool>[]>(slots.size());
+        for (size_t i = 0; i < slots.size(); ++i) { pending[i] = -1; lastRecv[i] = -1; incoming[i] = -1; known[i] = false; slots[i].param->addListener(this); }
         startTimerHz(30);
     }
     ~CtlProcessor() override { stopTimer(); for (auto& s : slots) s.param->removeListener(this); }
@@ -76,6 +76,10 @@ public:
     unsigned programSeq() override { return progSeq.load(); }
     void selectProgram(int n) override { n &= 127; prog = n; progOut = n; }
     void queryProgram() override { askProgram = true; }
+    int slotOf(const std::string& id) const { for (size_t i = 0; i < slots.size(); ++i) if (mapRes.params[size_t(slots[i].map)].id == id) return int(i); return -1; }
+    int global(const std::string& id) override { const int i = slotOf(id); return i < 0 || !known[size_t(i)].load() ? -1 : slots[size_t(i)].param->get(); }
+    void setGlobal(const std::string& id, int v) override   // always sends, also when the control already shows this value
+    { const int i = slotOf(id); if (i < 0) return; auto& p = *slots[size_t(i)].param; v = juce::jlimit(0, 127, v); if (p.get() != v) lastRecv[size_t(i)] = v; p = v; known[size_t(i)] = true; pending[size_t(i)] = v; lastTouched = i; }
     unsigned heard() override { return heardCount.load(); }
     std::pair<std::string, int> lastMoved() override { const int i = lastTouched; return i < 0 ? std::pair<std::string, int>{ {}, 0 } : std::pair<std::string, int>{ mapRes.params[size_t(slots[size_t(i)].map)].name, slots[size_t(i)].param->get() }; }
     juce::uint32 blocksRun() const { return blocks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
@@ -101,7 +105,7 @@ public:
             {
                 eaten = true;
                 if (auto e = decoder.feedCC(msg.getControllerNumber(), msg.getControllerValue()))
-                    for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; break; }
+                    for (size_t i = 0; i < slots.size(); ++i) if (slots[i].map == e->paramIndex) { incoming[i] = e->value; known[i] = true; break; }
             }
             if (msg.isProgramChange() && ctl::channelAccepted(inChannelParam->get(), msg.getChannel(), sendCh)) { prog = msg.getProgramChangeNumber(); progSeq.fetch_add(1); }
             if (!eaten && !standalone) passthru.addEvent(msg, meta.samplePosition);   // in the standalone app this would echo the synth's own notes back to it
@@ -196,12 +200,12 @@ private:
         {
             const int v = slots[i].param->get(); if (v == lastSeen[i]) continue;
             lastSeen[i] = v; if (!wasApplying) lastTouched = int(i);
-            if (lastRecv[i].load() == v) lastRecv[i] = -1; else pending[i] = v;
+            if (lastRecv[i].load() == v) lastRecv[i] = -1; else { pending[i] = v; known[i] = true; }
         }
     }
 
     ctl::Decoder decoder; ctl::Outbox outbox;
-    std::unique_ptr<std::atomic<int>[]> pending, lastRecv, incoming;
+    std::unique_ptr<std::atomic<int>[]> pending, lastRecv, incoming; std::unique_ptr<std::atomic<bool>[]> known;
     std::vector<int> lastSeen;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CtlProcessor)
 };
@@ -220,7 +224,7 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
         for (auto& sl : slots)
         {
             const auto& m = mapRes.params[size_t(sl.map)];
-            v.push_back({ sl.param, juce::String(m.name), juce::String(m.group), (m.kind == ctl::Kind::CC ? "CC " + juce::String(m.a) : "NRPN " + juce::String(m.a) + ":" + juce::String(m.b)), m.hwVerified });
+            v.push_back({ sl.param, juce::String(m.name), juce::String(m.group), (m.kind == ctl::Kind::CC ? "CC " + juce::String(m.a) : "NRPN " + juce::String(m.a) + ":" + juce::String(m.b)), m.hwVerified, m.isGlobal() ? std::function<bool()>([this, id = m.id] { return global(id) < 0; }) : std::function<bool()>() });
         }
         return v;
     };

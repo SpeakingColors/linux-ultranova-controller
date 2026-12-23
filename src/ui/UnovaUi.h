@@ -468,6 +468,34 @@ private:
     juce::RangedAudioParameter* param; juce::StringArray options; juce::Font font; juce::Colour col; juce::String title, last;
 };
 
+// One line of the Audio / Global page. Shows "?" until the synth sent the value or the user set it here.
+class GlobalField : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    GlobalField(dev::Port* p, std::string paramId, juce::StringArray opts, int centreAt, const juce::String& u, const TextRun& r, const juce::String& name)
+        : port(p), id(std::move(paramId)), options(std::move(opts)), centre(centreAt), unit(u), font(r.font), col(r.col), title(name)
+    { setBounds(juce::Rectangle<float>(r.r.getX() - 6.0f, r.r.getCentreY() - 10.0f, 146.0f, 20.0f).toNearestInt()); setMouseCursor(options.isEmpty() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::PointingHandCursor); tip(); }
+    int value() const { return port ? port->global(id) : -1; }
+    juce::String text() const { const int v = value(); if (v < 0) return "?"; if (v < options.size()) return options[v]; return centre ? (v > centre ? "+" : "") + juce::String(v - centre) + unit : juce::String(v); }
+    void refresh() { if (text() != last) { repaint(); tip(); } }
+    void paint(juce::Graphics& g) override { last = text(); g.setColour(last == "?" ? juce::Colour(0xffFFD100) : col); g.setFont(font); g.drawText(last, getLocalBounds().toFloat().withTrimmedLeft(6), juce::Justification::centredLeft, false); }
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        if (!port) return; start = value(); if (options.isEmpty()) return; juce::PopupMenu m; m.setLookAndFeel(&getLookAndFeel()); for (int i = 0; i < options.size(); ++i) m.addItem(i + 1, options[i], true, i == start);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMinimumWidth(getWidth()), [safe = juce::Component::SafePointer<GlobalField>(this)](int r) { if (safe != nullptr && r > 0) safe->set(r - 1); });
+    }
+    void mouseDrag(const juce::MouseEvent& e) override { if (options.isEmpty() && start >= 0) set(start - e.getDistanceFromDragStartY() / 2); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (options.isEmpty() && value() >= 0) set(value() + (w.deltaY > 0 ? 1 : -1)); }
+private:
+    void set(int v) { v = juce::jlimit(0, 127, v); if (v != value()) port->setGlobal(id, v); else if (options.size() > 0) port->setGlobal(id, v); repaint(); tip(); }
+    void tip()
+    {
+        const int v = value(); setTooltip(title + ": " + (v < 0 ? juce::String("not known yet. Change it on the synth once and it shows here") : text() + " (sent as " + juce::String(v) + ")")
+            + (options.isEmpty() ? ". Drag up or down or use the wheel once it is known." : ". Click to choose; the order follows Novation's user guide and is not confirmed on a real synth yet."));
+    }
+    dev::Port* port; std::string id; juce::StringArray options; int centre; juce::String unit; juce::Font font; juce::Colour col; juce::String title, last; int start = -1;
+};
+
 // LFO waveform names as in the maker's LFO Waveform Table; which controller value picks which name is assumed (value = position in this list).
 // The six filter routing tiles (Bypass, Single, Series, Parallel 1, Parallel 2, Drum). Click one to choose; the list order is assumed (value = tile number), stated in the tooltip.
 class RouteTiles : public juce::Component, public juce::SettableTooltipClient
@@ -785,6 +813,34 @@ public:
         if (port->program() < 0) { port->queryProgram(); pendingStep = d; pendingAt = now; return; }   // ask where the synth is first
         port->selectProgram((port->program() + d + 128) % 128); refreshAt = now + 300;
     }
+    // Audio / Global page: every value box is live
+    void bindGlobal()
+    {
+        juce::StringArray ch; for (int i = 1; i <= 16; ++i) ch.add(juce::String(i)); globals.clear();
+        struct Row { const char* label; const char* id; juce::StringArray opts; int centre; const char* unit; };
+        const Row rows[] = { { "Input 1 gain (raw)", "nrpn_64_28", {}, 0, "" }, { "Input 2 gain (raw)", "nrpn_64_29", {}, 0, "" }, { "Inputs 1/2 link", "nrpn_64_32", { "Independent", "Stereo" }, 0, "" },
+            { "Input 1 \xe2\x86\x92 FX", "nrpn_64_30", {}, 0, "" }, { "Input 2 \xe2\x86\x92 FX", "nrpn_64_31", {}, 0, "" }, { "Synth \xe2\x86\x92 Out 1/2", "nrpn_64_33", {}, 0, "" }, { "Synth \xe2\x86\x92 Out 3/4", "nrpn_64_37", {}, 0, "" },
+            { "Record mode", "nrpn_64_36", { "Synth", "Inputs", "Synth+Inputs" }, 0, "" }, { "Out 3/4 level", "nrpn_64_40", {}, 0, "" }, { "Phones mode", "nrpn_64_42", { "Follow master", "Level/Balance" }, 0, "" },
+            { "Memory protect", "nrpn_64_0", { "Off", "On" }, 0, "" }, { "MIDI channel", "nrpn_64_4", ch, 0, "" }, { "Master tune", "nrpn_64_6", {}, 64, " cents" }, { "Transpose", "nrpn_64_7", {}, 64, "" },
+            { "Keyboard vel. curve (raw)", "nrpn_64_8", {}, 0, "" }, { "Engine vel. response", "nrpn_64_9", { "Soft", "Medium", "Hard" }, 0, "" }, { "MIDI clock source", "nrpn_64_11", { "Auto", "Internal", "Ext-Auto", "MIDI", "USB" }, 0, "" },
+            { "Footswitch", "nrpn_64_14", { "Auto", "N/Open", "N/Closed" }, 0, "" }, { "Touch/Filter lock", "nrpn_64_15", { "Set by patch", "Always filter" }, 0, "" }, { "MIDI out socket", "nrpn_64_17", {}, 0, "" } };
+        for (auto& row : rows) for (size_t i = 0; i + 1 < data->runs.size(); ++i) if (data->runs[i].r.getX() > 330 && data->runs[i].t == juce::String::fromUTF8(row.label))
+        { skip.insert((int) i + 1); auto f = std::make_unique<GlobalField>(port, row.id, row.opts, row.centre, row.unit, data->runs[i + 1], juce::String::fromUTF8(row.label)); addAndMakeVisible(*f); globals.push_back(std::move(f)); break; }
+        for (size_t i = 0; i < data->runs.size(); ++i) if (data->runs[i].t.startsWith("Catch a Globals")) { catchBox = data->runs[i].r.withSizeKeepingCentre(246, 32); catchRun = (int) i; live[(int) i] = [this] { return catchText; }; }
+    }
+    void startCatch()   // the synth can send its settings as one dump: keep it, so its layout can be worked out from the real thing
+    {
+        if (port == nullptr || quiet.state == dev::Reader::State::Busy) return; dev::Raw r; while (port->popSysex(r)) {}
+        port->sendSysex(dev::requestStatus()); catching = true; catchUntil = juce::Time::getMillisecondCounter() + 90000; catchLog.clear(); catchText = "Now: GLOBAL, page 5, button 3"; repaint();
+    }
+    void tickCatch()
+    {
+        if (!catching || port == nullptr || quiet.state == dev::Reader::State::Busy) return; dev::Raw r; bool dump = false;
+        while (port->popSysex(r)) { if (dev::isPatch(r)) continue; catchLog += dev::hex(r) + "\n"; dump |= r.size() > 60; }
+        if (!dump && juce::Time::getMillisecondCounter() < catchUntil) return;
+        catching = false; const juce::File root = getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot(); root.createDirectory(); root.getChildFile("global-log.txt").replaceWithText(catchLog.empty() ? "nothing arrived\n" : catchLog);
+        catchText = dump ? "Saved to global-log.txt" : "Nothing arrived. Click to retry"; repaint();
+    }
     void follow()
     {
         if (port == nullptr) return; const auto now = juce::Time::getMillisecondCounter(); const auto ms = (long long) juce::Time::getMillisecondCounterHiRes(); using S = dev::Reader::State;
@@ -799,7 +855,7 @@ public:
     {
         if (libView && libView->storing()) { if (key != "lib") libView->say("Storing in the synth. This page stays open until it is done."); return; }
         closeParams();
-        knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); live.clear(); align.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); const auto& ids = knobMap().at(key);
+        knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); globals.clear(); libView.reset(); live.clear(); align.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); const auto& ids = knobMap().at(key);
         for (size_t i = 0; i < data->knobs.size(); ++i)
         {
             juce::RangedAudioParameter* prm = nullptr;
@@ -813,7 +869,7 @@ public:
             juce::RangedAudioParameter* prm = nullptr; for (auto* q : proc.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(q)) if (r->paramID == waveIds[i]) { prm = r; break; }
             auto d = std::make_unique<WaveDial>(prm, data->dials[i].color); static const char* pwIds[3] = { "cc_21", "cc_31", "cc_43" }; d->followShape(find(pwIds[i])); d->setBounds(data->dials[i].rect.toNearestInt()); d->onOpen = [this](WaveDial& wd) { openPicker(wd); }; addAndMakeVisible(*d); dials.push_back(std::move(d));
         }
-        bindLive(key); if (key == "lib") openLibrary(); repaint();
+        bindLive(key); if (key == "lib") openLibrary(); if (key == "global") bindGlobal(); repaint();
     }
     void openLibrary()
     {
@@ -960,7 +1016,7 @@ public:
     }
     void timerCallback() override
     {
-        follow(); if (linked != lampOn) { lampOn = linked; repaint(30, 728, 30, 30); }
+        follow(); tickCatch(); for (auto& f : globals) f->refresh(); if (linked != lampOn) { lampOn = linked; repaint(30, 728, 30, 30); }
         for (auto& f : fields) f->refresh(); for (auto& f : faders) f->refresh(); for (auto& b : bars) b->refresh(); if (envGraph) envGraph->refresh(); for (auto& f : filterDials) f->refresh(); for (auto& d : dropdowns) d->refresh(); for (auto& l : lfoViews) l->refresh(); if (routeView) routeView->refresh(); if (matrixView) matrixView->refresh(); if (fxView) fxView->refresh(); for (auto& b : bitSwitches) b->refresh();
         if (data) { auto sg = iconSignature(); if (sg != iconSig) { iconSig = sg; repaint(0, 0, 340, kH); } }
         for (auto& [i, fn] : live) { auto t = fn(); if (shown[i] != t) { shown[i] = t; repaint(data->runs[(size_t) i].r.expanded(8, 4).toNearestInt()); } }
@@ -995,7 +1051,7 @@ public:
     void mouseDown(const juce::MouseEvent& e) override
     {
         if (picker) { closePicker(); return; }
-        if (!data) return; const auto p = e.position; if (paramsPage && p.x > 330) return;
+        if (!data) return; if (page == "global" && catchBox.contains(e.position)) { startCatch(); return; } const auto p = e.position; if (paramsPage && p.x > 330) return;
         for (auto& n : data->nav) if (n.rect.contains(p) && n.page.isNotEmpty()) { showPage(n.page); return; }
         if (juce::Rectangle<float>(40, 122, 90, 24).contains(p)) { showPage("lib"); if (libView) libView->grabNow(); return; }        // Send to Librarian
         if (juce::Rectangle<float>(230, 122, 90, 24).contains(p)) { showPage("lib"); return; }                                         // Launch Librarian
@@ -1015,6 +1071,7 @@ public:
         setMouseCursor(hand ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
 private:
+    std::vector<std::unique_ptr<GlobalField>> globals; juce::Rectangle<float> catchBox; int catchRun = -1; bool catching = false; juce::uint32 catchUntil = 0; std::string catchLog; juce::String catchText { "Catch a Globals & Audio dump" };
     juce::AudioProcessor& proc; KnobLook look; juce::String page; std::unique_ptr<PageData> data; std::vector<std::unique_ptr<Knob>> knobs; std::vector<std::unique_ptr<WaveDial>> dials; std::unique_ptr<WavePicker> picker;
     std::vector<std::unique_ptr<Field>> fields; std::vector<std::unique_ptr<Fader>> faders; std::vector<std::unique_ptr<Bar>> bars; std::unique_ptr<EnvGraph> envGraph; std::vector<std::unique_ptr<FilterDial>> filterDials; std::vector<std::unique_ptr<Dropdown>> dropdowns; std::vector<std::unique_ptr<LfoWindow>> lfoViews; std::unique_ptr<RouteTiles> routeView; std::unique_ptr<MatrixRows> matrixView; std::unique_ptr<FxEditor> fxView; int fxSel = 0; std::vector<std::unique_ptr<BitSwitch>> bitSwitches; std::unique_ptr<LibraryView> libView; std::map<int, std::function<juce::String()>> live; std::set<int> skip; std::map<int, juce::String> shown; juce::String iconSig;
 };

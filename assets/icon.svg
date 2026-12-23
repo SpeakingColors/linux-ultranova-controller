@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="UN icon">
-  <rect width="128" height="128" rx="26" fill="#253b16"/>
-  <path d="M24 78 L30 30 L56 52 L72 52 L98 30 L104 78 Q104 106 64 106 Q24 106 24 78 Z" fill="#91e655"/>
-  <path d="M33 44 L36 66 L48 56 Z M95 44 L92 66 L80 56 Z" fill="#253b16" opacity=".55"/>
-  <circle cx="50" cy="76" r="5" fill="#253b16"/><circle cx="78" cy="76" r="5" fill="#253b16"/>
-  <path d="M60 86 L68 86 L64 91 Z" fill="#bef697"/>
-  <text x="64" y="123" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#bef697">UN</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="UltraNova Controller cat icon">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F1F2F4"/><stop offset="1" stop-color="#BFC3C9"/></linearGradient></defs>
+  <rect x="2" y="2" width="124" height="124" rx="26" fill="url(#g)" stroke="#8D929B" stroke-width="2"/>
+  <g transform="translate(10 23.500) scale(2.7)" fill="none" stroke="#7A4FD0" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 26 L5 10 L10 4 L14 10 L26 10 L30 4 L35 10 L35 26" stroke-width="3"/>
+    <path d="M14 18 h2 M24 18 h2 M2 20 l8 1 M2 24 l8 -1 M38 20 l-8 1 M38 24 l-8 -1" stroke-width="2"/>
+  </g>
 </svg>

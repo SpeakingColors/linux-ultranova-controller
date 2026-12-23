@@ -32,6 +32,10 @@ UltraNova Controller sends and receives the MIDI messages (CC and NRPN) of the N
 - To synth (button): stores the selected patch, or the whole open bank, in the UltraNova. You choose the bank, and the slot (0 to 127) for one patch.
 - Storing replaces what is in those slots, so it always asks first, saves the old patches as a file in the Backups folder, and reads every patch back to check it. It stops at the first patch the synth did not keep. On the synth, Protect must be Off (GLOBAL button, page 1); set it to On again afterwards.
 - To undo a store, open the file in Backups and press To synth.
+- If the synth does not keep a patch, the app stops, says so in a window with the steps, and offers Try again. A bank you import into the synth also stays in My Patches.
+- Audio / Global page: the boxes show ? until the synth has sent the value (turn that knob on the synth once) or until you choose one here. Click Memory protect to choose Off or On. The order of the choices follows Novation's user guide and is not confirmed on a real synth yet.
+- Catch a Globals & Audio dump: click it, then on the synth press GLOBAL, go to page 5 and press the button under Globals & Audio. The app keeps the answer in global-log.txt.
+- Animate page: the eight knobs, their assignments and the touch lights are a picture in this version, not live.
 - Right-click a patch, Try on the UltraNova: plays it from the synth's edit buffer. Nothing is stored; edits you had not saved on the synth are replaced.
 - In the standalone app open Options, Audio/MIDI Settings: tick the UltraNova as MIDI input and choose it as MIDI output. An audio output must be running too, or no MIDI moves. Close the Novation apps first.
 - If something goes wrong, device-log.txt in the library folder holds the last reading and store-log.txt the last storing. It never leaves your computer.

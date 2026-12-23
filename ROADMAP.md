@@ -24,7 +24,10 @@ Editor for the Novation UltraNova, in the look of the Novation editor.
 - [ ] Real MIDI I/O behind the mockup controls
 - [x] Librarian, device side: Grab, read a bank, try a patch in the edit buffer (src/Device.h, simulated synth only)
 - [x] Grab and bank read confirmed on a real UltraNova; live view of banks A to D; storing with confirmation, backup and read-back (simulated synth)
-- [ ] Test storing and Try on the real UltraNova; then Reset (Init)
+- [x] Audio / Global page live (unknown values show ?)
+- [ ] Storing: the real UltraNova refused the first try (2026-12-22, nothing changed in the synth). v0.6.3 logs the status reply and also tries the synth's own header bytes
+- [ ] Animate page: make the tweak knobs, assignments and touch lights live
+- [ ] Test Try on the real UltraNova; then Reset (Init)
 - [ ] Librarian: test with a real 128 patch bank file and on the real synth; drag a bank out of the window; own category and genre lists in settings
 
 ## Every cat plugin

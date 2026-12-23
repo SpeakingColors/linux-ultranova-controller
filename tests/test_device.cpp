@@ -17,12 +17,12 @@ static Raw patch(int type, int bank, int prog, unsigned seed)
 }
 struct Sim : dev::Port
 {
-    std::deque<Raw> in; std::vector<Raw> got; Raw applied; bool dead = false, busy = false, echo = false, odd = false; int dropEvery = 0, n = 0, stores = 0; bool protect = false, tidy = false; std::map<std::pair<int, int>, Raw> mem;
+    std::deque<Raw> in; std::vector<Raw> got; Raw applied; bool dead = false, busy = false, echo = false, odd = false; int dropEvery = 0, n = 0, stores = 0; bool strict = false, protect = false, tidy = false; std::map<std::pair<int, int>, Raw> mem;
     bool sendSysex(const Raw& r) override
     {
         if (busy) return false; got.push_back(r); ++n; if (echo) in.push_back(r); if (dead || (dropEvery && n % dropEvery == 0)) return true;
         if (odd) { in.push_back({ 0xF0, 0, 0x20, 0x29, 1, 2, 0xF7 }); return true; }
-        if (r.size() == 526) { if (r[7] == 1 && (r[8] & 1)) { ++stores; if (!protect) { auto k = r; k[8] = 0x12; if (tidy) k[300] ^= 1; mem[{ r[11], r[12] }] = k; } } return true; }
+        if (r.size() == 526) { if (r[7] == 1 && (r[8] & 1)) { ++stores; if (!protect && !(strict && (r[9] != 0x10 || r[10] != 0))) { auto k = r; k[8] = 0x12; if (tidy) k[300] ^= 1; mem[{ r[11], r[12] }] = k; } } return true; }
         if (r[7] == 0x41 && mem.count({ r[11], r[12] })) { in.push_back(mem[{ r[11], r[12] }]); return true; }
         if (r[7] == 0x40) in.push_back(patch(0, 0, 0, 7)); else in.push_back(patch(1, r[11], r[12], 100u + r[12]));
         return true;
@@ -52,6 +52,8 @@ int main(int argc, char** argv)
     { Sim s; dev::Writer w; w.start(3, 0, bank, 0, s); go(w, s, true); CHECK(w.state == W::Done && w.written == 128 && w.old.size() == 128 && w.adjusted == 0); for (int i = 0; i < 128; ++i) CHECK(dev::soundDiff(s.mem[{ 4, i }], bank[size_t(i)]) == 0 && lib::nameOf(w.old[size_t(i)]) == "P" + std::to_string(i)); CHECK(s.mem.size() == 128); }
     { Sim s; dev::Writer w; w.start(3, 0, bank, 0, s); go(w, s, false); CHECK(w.state == W::Failed && s.stores == 0); }                       // no backup, no writing
     { Sim s; s.protect = true; dev::Writer w; w.start(1, 7, { bank[0], bank[1] }, 0, s); go(w, s, true); CHECK(w.state == W::Failed && w.written == 0 && s.stores == dev::kTries && !w.oddReply.empty()); }   // memory protect on: stops at the first patch
+    { Sim s; s.strict = true; for (int i = 0; i < 3; ++i) { auto k = bank[size_t(i + 9)]; k[8] = 0x20; k[9] = 0x10; k[10] = 0; k[11] = 4; k[12] = uint8_t(i); s.mem[{ 4, i }] = k; }   // a synth that wants its own header bytes: found on the second try, then used at once
+      dev::Writer w; w.start(3, 0, { bank[0], bank[1], bank[2] }, 0, s); go(w, s, true); CHECK(w.state == W::Done && w.synthHeader && s.stores == 4 && dev::soundDiff(s.mem[{ 4, 2 }], bank[2]) == 0); }
     { Sim s; s.dropEvery = 7; dev::Writer w; w.start(0, 100, { bank.begin(), bank.begin() + 20 }, 0, s); go(w, s, true); CHECK(w.state == W::Done && s.mem.count({ 1, 119 }) && !s.mem.count({ 1, 99 }) && !s.mem.count({ 1, 120 })); }
     { Sim s; s.tidy = true; dev::Writer w; w.start(0, 0, { bank[5] }, 0, s); go(w, s, true); CHECK(w.state == W::Done && w.adjusted == 1); }
     { Sim s; dev::Writer w; w.start(0, 100, bank, 0, s); CHECK(w.state == W::Failed); w.start(4, 0, { bank[0] }, 0, s); CHECK(w.state == W::Failed); w.start(0, 0, { Raw(526, 0) }, 0, s); CHECK(w.state == W::Failed); CHECK(s.got.empty()); }
