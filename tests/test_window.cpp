@@ -15,7 +15,7 @@ static void drag(juce::Component& c, juce::Point<float> from, juce::Point<float>
 
 struct Synth   // answers "current sound" and takes CC, and NRPN unless told not to
 {
-    dev::Raw sound = dev::initPatch(); bool nrpnWorks = true; SimUltraNova rules; int dumps = 0;
+    dev::Raw sound = dev::initPatch(); bool nrpnWorks = true; SimUltraNova rules; int dumps = 0, stored = 0;
     void pump(CtlProcessor& p, juce::MidiBuffer& in)
     {
         juce::AudioBuffer<float> a(2, 512); juce::MidiBuffer m; m.swapWith(in); p.processBlock(a, m);
@@ -23,6 +23,7 @@ struct Synth   // answers "current sound" and takes CC, and NRPN unless told not
         {
             const auto* d = e.data; const dev::Raw r(d, d + e.numBytes);
             if (r == dev::requestCurrent()) { auto s = sound; s[7] = 0; in.addEvent(s.data(), int(s.size()), 0); }
+            else if (r.size() == 14 && r[7] == 0x41 && r[8] == 0x21) { auto s = dev::initPatch(); s[7] = 1; s[11] = r[11]; s[12] = r[12]; s[lib::kNameOff] = uint8_t('A' + r[11] - 1); s[lib::kNameOff + 1] = uint8_t('0' + r[12] % 10); in.addEvent(s.data(), int(s.size()), 0); ++stored; }
             else if (dev::isPatch(r)) { sound = r; ++dumps; }
             else if (e.numBytes == 3 && (d[0] & 0xF0) == 0xB0)
             {
@@ -73,7 +74,22 @@ int main(int argc, char** argv)
         std::vector<unova::WavePicker*> pk; collect(content, pk); ok(pk.empty(), "no picker after a drag"); drag(*w[0], m, { 0, 0 }); pk.clear(); collect(content, pk); ok(pk.size() == 1, "click opens the picker"); content.closePicker(); }
     // the synth took it, and the log says so
     live(1500); *par("nrpn_1_22") = 11; live(1500); ok(dev::valueIn(synth.sound, "nrpn_1_22") == 11, "reverb decay arrives"); ok(synth.dumps == 0, "a synth that takes the knobs never gets a whole sound"); ok(lib.getChildFile("knob-log.txt").loadFileAsString().contains("nrpn_1_22: sent 11, synth has 11, taken"), "log");
+    // the banks of the synth: read once, seen while they come in, no copy among the user's own patches
+    {
+        const auto files = [&] { return lib.getChildFile("My Patches").findChildFiles(juce::File::findFiles, true, "*.syx").size() + lib.getChildFile("Grabbed Patches").findChildFiles(juce::File::findFiles, true, "*.syx").size(); };
+        ed->showPage("lib"); live(100); std::vector<unova::LibraryView*> lv; collect(content, lv); ok(lv.size() == 1, "librarian"); auto& v = *lv[0]; const int had = files(); shot("lib-start");
+        v.openSynthBank(0); live(200); ok(v.shownPatches() > 0 && v.shownPatches() < 128, "patches show while they are read: " + juce::String(v.shownPatches())); shot("lib-reading");
+        v.openSynthBank(1); live(100); v.openSynthBank(0); for (int i = 0; i < 100 && synth.stored < 256; ++i) live(200); live(300); ok(v.shownBank() == 0 && v.shownPatches() == 128, "the view stays on the bank that was clicked"); ok(synth.stored == 256, "bank B was read after it: " + juce::String(synth.stored));
+        ok(files() == had, "reading makes no copies"); v.openSynthBank(1); live(50); ok(v.shownPatches() == 128 && synth.stored == 256, "a known bank is there at once, without reading"); shot("lib-bank");
+        ed->showPage("osc"); live(50); ed->showPage("lib"); live(50); lv.clear(); collect(content, lv); lv[0]->openSynthBank(0); ok(lv[0]->shownPatches() == 128 && synth.stored == 256, "still known when the page opens again");
+    }
+    ed->link.chooseSound("My input"); ed->link.chooseMidi("off"); ed->onChosenWidth(1000); *p->channelParam = 2; p->shownSend = 2; CtlProcessor::remember("send_channel", "2");
     edOwner = nullptr;
+    {   // a new instance starts with the last setup, a project keeps its own
+        auto n = std::make_unique<CtlProcessor>(); ok(n->soundChoice == "My input" && n->midiChoice == "off" && n->editorWidth == 1000 && n->channelParam->get() == 2, "a new instance starts with the last setup");
+        { std::unique_ptr<juce::AudioProcessorEditor> e(n->createEditor()); ok(e->getWidth() == 1000, "window size: " + juce::String(e->getWidth())); }
+        n->soundChoice = {}; n->editorWidth = 1500; juce::MemoryBlock mb; n->getStateInformation(mb); auto o = std::make_unique<CtlProcessor>(); o->setStateInformation(mb.getData(), int(mb.getSize())); ok(o->soundChoice.isEmpty() && o->editorWidth == 1500, "a project keeps its own");
+    }
     // a synth that ignores NRPN gets the value inside the sound; its other values stay
     {
         auto p2 = std::make_unique<CtlProcessor>(); p2->midiChoice = CtlProcessor::kOff; p2->soundChoice = CtlProcessor::kOff; p2->libraryRoot = lib.getFullPathName(); p2->prepareToPlay(48000, 512); std::unique_ptr<juce::AudioProcessorEditor> e2(p2->createEditor());

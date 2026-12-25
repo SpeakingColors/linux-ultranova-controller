@@ -27,7 +27,7 @@ UltraNova Controller is a plugin (VST3 and CLAP) and an app for the Novation Ult
 
 # Librarian
 - Grab: asks the UltraNova for the sound you are playing, moves every control to match and keeps a copy under Grabbed Patches. It only reads.
-- Bank A to Bank D under "On my UltraNova": click one to see the 128 patches in it. The synth cannot send a list of names, so the app reads the 128 sounds one by one the first time and keeps them on your computer; after that the names are there at once. Reading changes nothing in the synth. Right-click the bank to read it again, save a copy, or import a .syx file into it.
+- Bank A to Bank D under "On my UltraNova": click one to see its 128 patches. The synth cannot send a list of names, so the first time the plugin reads the 128 sounds one by one; they show while they come in, and you can click another bank meanwhile, it is read next. After that a bank is there at once, also the next time you open the plugin. Reading changes nothing in the synth and makes no copy in your library. Right-click the bank to read it again, to save a copy in My Patches, or to import a .syx file into it.
 - Import (button): brings a .syx file in as a new bank, into the open bank, or straight into bank A, B, C or D of the UltraNova.
 - Export (button): saves the selected patch or the whole bank you see as a .syx file. It works for your own banks and for the banks in the synth.
 - To synth (button): stores the selected patch, or the whole open bank, in the UltraNova. You choose the bank, and the slot (0 to 127) for one patch.
@@ -65,5 +65,6 @@ UltraNova Controller is a plugin (VST3 and CLAP) and an app for the Novation Ult
 - Gear button: MIDI channels, Send all, and every control in pages with search and groups.
 
 # Window
+- The window size, the Synth and Sound boxes and the MIDI channels are remembered: a new UltraNova Controller starts the way you last set it up. A project keeps its own setup.
 - Resize by dragging any edge or corner; the shape stays the same, and the window opens at the size you left it. Hover a control for its address (CC or NRPN number).
 - Free and open source.

@@ -1098,6 +1098,7 @@ public:
             if (r.t == "Denim Fix") { r.r = r.r.withWidth(240); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { return patchText(); }; continue; }   // the name in the artwork is only an example
             if (r.t == "Touch 8") { r.r = r.r.withWidth(200); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; const auto n = jstr(m.first); return n.isEmpty() ? juce::String("-") : [&] { const int room = juce::jlimit(8, 20, 23 - jstr(port->lastValueText()).length()); return n.length() > room ? n.substring(0, room - 1) + "." : n; }(); }; continue; }
             if (r.t == "Off" && r.r.getY() < 200) { r.r = r.r.withLeft(120); align.insert_or_assign((int) i, juce::Justification::centredRight); live[(int) i] = [this] { const auto m = port ? port->lastMoved() : std::pair<std::string, int>{}; return m.first.empty() ? juce::String("-") : jstr(port->lastValueText()); }; continue; }
+            if (r.t.contains("100%")) { live[(int) i] = [this, t = r.t] { const int w = getParentWidth(); return t.replace("100%", juce::String(w > 0 ? juce::roundToInt(100.0f * (float) w / kDefaultW) : 100) + "%"); }; continue; }
             if (r.t.startsWith("USB")) { r.r = r.r.withWidth(150).translated(4, 0); align.insert_or_assign((int) i, juce::Justification::centredLeft); live[(int) i] = [this] { return linked ? juce::String("Synth connected") : port != nullptr && port->heard() > 0 ? juce::String("MIDI received") : juce::String("Synth not heard yet"); }; continue; }
             if (r.t.endsWith(" Semi") && ns < 3) { if (auto* p = find(semi[ns++])) live[(int) i] = [p] { return Field::text(p, true) + " Semi"; }; }
             else if (r.t.length() >= 4 && (r.t.startsWith("LP") || r.t.startsWith("BP") || r.t.startsWith("HP")) && r.t.containsAnyOf("0123456789") && nf < 2) { if (auto* p = find(nf++ == 0 ? "cc_68" : "cc_82")) live[(int) i] = [p] { return juce::String(filterType(juce::roundToInt(pget(p))).name); }; }
@@ -1402,12 +1403,13 @@ public:
     ParamsHooks params;
     std::function<juce::File()> getLibraryRoot; std::function<void(const juce::File&)> setLibraryRoot;
     dev::Port* port = nullptr; Here* here = nullptr; std::function<juce::uint32()> blocksRun; LinkHooks link; bool fresh = false;
+    std::function<void(int)> onChosenWidth;   // the same, only when it was the user who resized: new windows open at this size
     std::function<void(int)> onWidth;   // told the window width whenever the user resizes (the plugin keeps it in its saved state)
     explicit Editor(juce::AudioProcessor& p) : AudioProcessorEditor(p), content(p)
     {
         setLookAndFeel(&*dlook); tooltip = std::make_unique<juce::TooltipWindow>(this, 700);
         addAndMakeVisible(content);
-        content.onZoom = [this] { cycleZoom(); }; content.onReset100 = [this] { setSize(kDefaultW, kH); };
+        content.onZoom = [this] { cycleZoom(); if (onChosenWidth) onChosenWidth(getWidth()); }; content.onReset100 = [this] { setSize(kDefaultW, kH); if (onChosenWidth) onChosenWidth(getWidth()); };
         content.standalone = p.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
         content.onInfo = [this] { auto* w = new juce::AlertWindow("UltraNova Controller", juce::String("Free and open source by Studio 87. Controls the Novation UltraNova over MIDI (CC and NRPN from the maker's list). "
             "Knobs drawn dim have no controller in the maker's list yet. The gear button opens the settings and all controls. Support: ko-fi.com/studio87") + "\nVersion " + JucePlugin_VersionString, juce::MessageBoxIconType::NoIcon, this); w->setLookAndFeel(&*dlook); w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey), juce::KeyPress(juce::KeyPress::escapeKey)); w->enterModalState(true, juce::ModalCallbackFunction::create([w, keep = dlook](int) { w->setLookAndFeel(nullptr); }), true); };
@@ -1423,7 +1425,7 @@ public:
     {
         content.setTransform(juce::AffineTransform::scale((float) getWidth() / (float) kW)); content.setBounds(0, 0, kW, kH);
         if (border) { border->setBounds(getLocalBounds()); border->toFront(false); }
-        if (onWidth && getWidth() > 0) onWidth(getWidth());
+        if (onWidth && getWidth() > 0) onWidth(getWidth()); if (onChosenWidth && getWidth() > 0 && juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) onChosenWidth(getWidth());
     }
     void showPage(const juce::String& key) { content.link = link; content.fresh = fresh; content.makeStrip(); content.params = params; content.port = port; if (here) content.here = here; content.synthBanks.load(); content.blocksRun = blocksRun; content.showPage(key); }   // the plugin calls this after it has set the hooks above, so a page that needs them (Librarian) sees the saved settings
     void restoreWidth(int w) { if (w < 674) return; w = juce::jmin(w, 2696); setSize(w, (int) std::lround(w * (double) kH / kW)); }

@@ -1,4 +1,10 @@
-**UltraNova Controller v0.8.3**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.4**, for the Novation UltraNova: VST3, CLAP and standalone app.
+
+**New in 0.8.4**
+- The window size, the MIDI port, the sound input and the MIDI channels are remembered. A new instance starts the way you last set it up; projects keep their own.
+- Banks of the synth: patches show while they are read, another bank can be clicked meanwhile, and the view stays where you are. Reading never makes copies in My Patches; files named "UltraNova Bank A ..." there come from versions before 0.6.2 and can be moved to the trash (right-click).
+- A sound input that is busy when a project opens is tried again.
+- The zoom button shows the real size.
 
 **Fixed in 0.8.3**
 - Effects page: the knobs could not be turned, because an invisible layer lay over them. That covered the effect settings, the slot amounts, feedback and the FX wet level. The blue values can be dragged now too.

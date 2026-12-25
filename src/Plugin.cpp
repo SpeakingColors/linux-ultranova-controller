@@ -82,8 +82,21 @@ public:
             played[size_t(na ? a : b)] = { d[0], d[1], n > 2 ? d[2] : juce::uint8(0) }; fromKeys.finishedWrite(1);
         };
         link.collect = [this](juce::MidiBuffer& m) { const juce::SpinLock::ScopedLockType l(outLock); toSynth(m, 12); };
-        startTimerHz(30);
+        useMine(); startTimerHz(30);
     }
+    // What the user set up last: window size, synth port, sound input and MIDI channels. A new instance starts with it; a project keeps its own.
+    static juce::File mineFile() { return unova::defaultLibraryRoot().getSiblingFile("my-setup.txt"); }
+    static std::map<juce::String, juce::String> mine() { std::map<juce::String, juce::String> m; for (auto& l : juce::StringArray::fromLines(mineFile().loadFileAsString())) if (l.containsChar('=')) m[l.upToFirstOccurrenceOf("=", false, false)] = l.fromFirstOccurrenceOf("=", false, false); return m; }
+    static void remember(const juce::String& key, const juce::String& value)
+    { auto m = mine(); if (const auto it = m.find(key); it != m.end() && it->second == value) return; m[key] = value; juce::String t; for (auto& e : m) t << e.first << "=" << e.second << "\n"; mineFile().getParentDirectory().createDirectory(); mineFile().replaceWithText(t); }
+    void useMine()
+    {
+        const auto m = mine(); const auto get = [&m](const char* k) { const auto it = m.find(k); return it == m.end() ? juce::String() : it->second; };
+        midiChoice = get("synth_port"); soundChoice = get("synth_sound"); if (const int w = get("window").getIntValue(); w >= 674 && w <= 2696) editorWidth = w;
+        if (const int c = get("send_channel").getIntValue(); c >= 1 && c <= 16) *channelParam = c; if (const int c = get("receive_channel").getIntValue(); c >= 0 && c <= 16) *inChannelParam = c;
+        shownSend = channelParam->get(); shownReceive = inChannelParam->get();
+    }
+    int shownSend = 1, shownReceive = 0;
     ~CtlProcessor() override { stopTimer(); link.close(); sound.close(); for (auto& s : slots) s.param->removeListener(this); }
 
     const ctl::ParseResult mapRes;
@@ -212,7 +225,7 @@ public:
             else if (!link.connected() && (changed || ++retry >= 6)) { retry = 0; connectMidi(); }
         }
         if (sound.isOpen() && ++logWait >= 20) { logWait = 0; const auto r = sound.report(); if (r.isNotEmpty()) { const auto f = unova::defaultLibraryRoot().getChildFile("sound-log.txt"); f.getParentDirectory().createDirectory(); f.replaceWithText(r); } }
-        if (soundChoice != kOff && soundTried && (sound.lost() || (changed && !sound.isOpen()))) connectSound();
+        if (sound.isOpen()) soundWait = 0; if (soundChoice != kOff && soundTried && (sound.lost() || (!sound.isOpen() && (changed || (++soundWait % 8 == 0 && soundWait <= 80))))) connectSound();   // a busy or late input: once more every four seconds, for forty seconds
     }
     juce::String midiText() const
     {
@@ -239,7 +252,7 @@ public:
     {
         juce::XmlElement x("STATE"); x.setAttribute("v", 1); x.setAttribute("midi_channel", channelParam->get()); x.setAttribute("midi_in_channel", inChannelParam->get());
         if (editorWidth > 0) x.setAttribute("editor_w", editorWidth); if (libraryRoot.isNotEmpty()) x.setAttribute("lib_root", libraryRoot);
-        if (midiChoice.isNotEmpty()) x.setAttribute("synth_port", midiChoice); if (soundChoice.isNotEmpty()) x.setAttribute("synth_sound", soundChoice);
+        x.setAttribute("synth_port", midiChoice); x.setAttribute("synth_sound", soundChoice);
         for (auto& s : slots) x.setAttribute(s.param->paramID, s.param->get());
         copyXmlToBinary(x, dest);
     }
@@ -254,9 +267,11 @@ public:
             int v = 0;
             if (readInt(*x, "editor_w", 0, 20000, v)) editorWidth = v;
             libraryRoot = x->getStringAttribute("lib_root");
-            const auto m = x->getStringAttribute("synth_port"), sd = x->getStringAttribute("synth_sound"); if (m != midiChoice) { midiChoice = m; reconnect = true; } if (sd != soundChoice) { soundChoice = sd; soundTried = false; }
+            const auto m = x->getStringAttribute("synth_port", midiChoice), sd = x->getStringAttribute("synth_sound", soundChoice);   // projects of older versions say nothing when nothing was chosen: they get the last setup
+            if (m != midiChoice) { midiChoice = m; reconnect = true; } if (sd != soundChoice) { soundChoice = sd; soundTried = false; }
             if (readInt(*x, "midi_channel", 1, 16, v)) *channelParam = v;
             if (readInt(*x, "midi_in_channel", 0, 16, v)) *inChannelParam = v;
+            shownSend = channelParam->get(); shownReceive = inChannelParam->get();
             for (auto& s : slots) if (readInt(*x, s.param->paramID, s.param->getRange().getStart(), s.param->getRange().getEnd(), v)) setFromState(s, v);
         }
     }
@@ -291,7 +306,11 @@ private:
     void timerCallback() override
     {
         if (reconnect.exchange(false)) connectMidi();
-        if (++slow >= 15) { slow = 0; keepConnected(); }
+        if (++slow >= 15)
+        {
+            slow = 0; keepConnected();
+            if (getActiveEditor() != nullptr) { if (const int c = channelParam->get(); c != shownSend) { shownSend = c; remember("send_channel", juce::String(c)); } if (const int c = inChannelParam->get(); c != shownReceive) { shownReceive = c; remember("receive_channel", juce::String(c)); } }
+        }
         if (lastSeen.size() != slots.size()) { lastSeen.resize(slots.size()); for (size_t i = 0; i < slots.size(); ++i) { lastSeen[i] = slots[i].param->get(); lastRecv[i] = -1; } }
         // device to host: a parameter set from incoming MIDI is never sent back out
         for (size_t i = 0; i < slots.size(); ++i)
@@ -310,7 +329,7 @@ private:
     }
 
     juce::SpinLock inLock, outLock; juce::AbstractFifo keyFifo { 256 }, fromKeys { 1024 }; std::array<int, 256> keys {}; std::array<std::array<juce::uint8, 3>, 1024> played {};
-    int slow = 0, retry = 6, logWait = 0; juce::String midiSig; std::atomic<bool> reconnect { false }, soundTried { false };
+    int slow = 0, retry = 6, logWait = 0, soundWait = 0; juce::String midiSig; std::atomic<bool> reconnect { false }, soundTried { false };
     ctl::Decoder decoder; ctl::Outbox outbox;
     std::unique_ptr<std::atomic<int>[]> pending, lastRecv, incoming; std::unique_ptr<std::atomic<bool>[]> known;
     std::vector<int> lastSeen; std::map<std::string, int> sentNow;
@@ -322,7 +341,7 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
 {
     // The window is built from the mockup. The gear button opens src/ui/ParamsPage.h inside it.
     auto* ed = new unova::Editor(*this);
-    ed->restoreWidth(editorWidth); ed->onWidth = [this](int w) { editorWidth = w; };
+    ed->restoreWidth(editorWidth); ed->onWidth = [this](int w) { editorWidth = w; }; ed->onChosenWidth = [](int w) { remember("window", juce::String(w)); };
     ed->getLibraryRoot = [this] { return libraryRoot.isNotEmpty() ? juce::File(libraryRoot) : unova::defaultLibraryRoot(); };
     ed->setLibraryRoot = [this](const juce::File& f) { libraryRoot = f.getFullPathName(); };
     ed->params.items = [this]
@@ -340,8 +359,8 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
     ed->link.soundOpen = [this] { return sound.isOpen(); }; ed->link.key = [this](int n, int v) { playKey(n, v); }; ed->link.lit = [this](int n) { return lit[size_t(n & 127)].load(); }; ed->link.peak = [this] { return peak.exchange(0.0f); };
     ed->link.midiNames = [] { return nova::SynthPort::names(); }; ed->link.soundNames = [] { return nova::UsbSound::inputs(); };
     ed->link.midiChoice = [this] { return midiChoice; }; ed->link.soundChoice = [this] { return soundChoice; };
-    ed->link.chooseMidi = [this](const juce::String& n) { midiChoice = n; connectMidi(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
-    ed->link.chooseSound = [this](const juce::String& n) { soundChoice = n; connectSound(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
+    ed->link.chooseMidi = [this](const juce::String& n) { midiChoice = n; remember("synth_port", n); connectMidi(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
+    ed->link.chooseSound = [this](const juce::String& n) { soundChoice = n; remember("synth_sound", n); connectSound(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
     ed->fresh = !stateLoaded; ed->port = this; ed->here = &here; ed->blocksRun = [this] { return blocksRun(); };
     ed->showPage(std::getenv("UNOVA_PAGE") ? std::getenv("UNOVA_PAGE") : "osc");   // build the first page again now that the hooks exist
     return ed;
