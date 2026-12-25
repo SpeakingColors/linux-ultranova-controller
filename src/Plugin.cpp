@@ -2,6 +2,7 @@
 // Parameters are automatable. Incoming CC from the device moves the parameters; the plugin never echoes it back.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
+#include <map>
 #include <memory>
 #include "BinaryData.h"
 #include "MidiCore.h"
@@ -124,6 +125,7 @@ public:
     int global(const std::string& id) override { const int i = slotOf(id); return i < 0 || !known[size_t(i)].load() ? -1 : slots[size_t(i)].param->get(); }
     void setGlobal(const std::string& id, int v) override   // always sends, also when the control already shows this value
     { const int i = slotOf(id); if (i < 0) return; auto& p = *slots[size_t(i)].param; v = juce::jlimit(p.getRange().getStart(), p.getRange().getEnd(), v); if (p.get() != v) lastRecv[size_t(i)] = v; p = v; known[size_t(i)] = true; pending[size_t(i)] = v; lastTouched = i; }
+    std::vector<std::pair<std::string, int>> takeMoved() override { std::vector<std::pair<std::string, int>> v(sentNow.begin(), sentNow.end()); sentNow.clear(); return v; }
     unsigned heard() override { return heardCount.load(); }
     std::string lastValueText() override { const int i = lastTouched; return i < 0 ? std::string() : slots[size_t(i)].param->getCurrentValueAsText().toStdString(); }
     std::pair<std::string, int> lastMoved() override { const int i = lastTouched; return i < 0 ? std::pair<std::string, int>{ {}, 0 } : std::pair<std::string, int>{ mapRes.params[size_t(slots[size_t(i)].map)].name, slots[size_t(i)].param->get() }; }
@@ -303,7 +305,7 @@ private:
         {
             const int v = slots[i].param->get(); if (v == lastSeen[i]) continue;
             lastSeen[i] = v; if (!wasApplying) lastTouched = int(i);
-            if (lastRecv[i].load() == v) lastRecv[i] = -1; else { pending[i] = v; known[i] = true; }
+            if (lastRecv[i].load() == v) lastRecv[i] = -1; else { pending[i] = v; known[i] = true; const auto& mp = mapRes.params[size_t(slots[i].map)]; if (!mp.isGlobal()) sentNow[mp.id] = v; }
         }
     }
 
@@ -311,7 +313,7 @@ private:
     int slow = 0, retry = 6, logWait = 0; juce::String midiSig; std::atomic<bool> reconnect { false }, soundTried { false };
     ctl::Decoder decoder; ctl::Outbox outbox;
     std::unique_ptr<std::atomic<int>[]> pending, lastRecv, incoming; std::unique_ptr<std::atomic<bool>[]> known;
-    std::vector<int> lastSeen;
+    std::vector<int> lastSeen; std::map<std::string, int> sentNow;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CtlProcessor)
 };
 

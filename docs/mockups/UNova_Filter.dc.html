@@ -125,7 +125,7 @@ function setupMix(){
   function drawE(){if(!env)return;var q=pts(),p=q.p,path=env.querySelector('path'),cs=env.querySelectorAll('circle'),ls=env.querySelectorAll('line');
     path.setAttribute('d','M'+p.map(function(a){return a[0].toFixed(1)+','+a[1].toFixed(1);}).join(' L'));
     for(var i=0;i<cs.length&&i<4;i++){cs[i].setAttribute('cx',p[i+1][0]);cs[i].setAttribute('cy',p[i+1][1]);cs[i].style.cursor='grab';}
-    for(var j=0;j<ls.length&&j<3;j++){ls[j].setAttribute('x1',p[j+1][0]);ls[j].setAttribute('x2',p[j+1][0]);}}
+    for(var j=0;j<ls.length&&j<3;j++){ls[j].setAttribute('x1',p[j+1][0]);ls[j].setAttribute('x2',p[j+1][0]);}if(E.show)E.show();}
   if(env){var drag=null;env.style.touchAction='none';
     env.addEventListener('pointerdown',function(e){var r=env.getBoundingClientRect(),sx=300/r.width,sy=120/r.height,x=(e.clientX-r.left)*sx,y=(e.clientY-r.top)*sy,p=pts().p,h=0;
       for(var i=4;i>=1;i--){if(Math.hypot(p[i][0]-x,p[i][1]-y)<12){h=i;break;}}if(!h)return;e.preventDefault();env.setPointerCapture(e.pointerId);
@@ -133,7 +133,7 @@ function setupMix(){
     env.addEventListener('pointermove',function(e){if(!drag)return;var dx=(e.clientX-drag.x)*drag.sx,dy=(e.clientY-drag.y)*drag.sy,v=drag.v,c=function(n){return Math.max(0,Math.min(127,Math.round(n)));};
       if(drag.h===1)E.a=c(v.a+dx*127/(70*drag.k));else if(drag.h===2){E.d=c(v.d+dx*127/(70*drag.k));E.s=c(v.s-dy*127/94);}
       else if(drag.h===3){E.t=c(v.t+dx*127/(50*drag.k));bv[5]=E.t;drawB(5);}else E.r=c(v.r+dx*127/(70*drag.k));drawE();});
-    env.addEventListener('pointerup',function(){drag=null;});env.title='Filter envelope: drag the dots (attack, decay and sustain level, sustain time, release)';drawE();}
+    env.addEventListener('pointerup',function(){drag=null;});env.title='Filter envelope: drag the dots (attack, decay and sustain level, sustain time, release)';E.show=window.envKnobs?envKnobs(env,E,drawE):null;drawE();}
 }
 
 // ---- drop-down lists for the text boxes (list order assumed, like in the plugin) ----

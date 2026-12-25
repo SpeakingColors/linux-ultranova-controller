@@ -59,6 +59,24 @@ inline int valueOf(const Raw& r, const PatchByte& m)
 // Calls set(parameter id, value) for every parameter the patch contains.
 template <class F> void forEachValue(const Raw& r, F&& set) { if (isPatch(r)) for (auto& m : kPatchMap) set(m.id, valueOf(r, m)); }
 
+// One parameter inside a sound. valueIn gives -1 when its place is not known.
+inline const PatchByte* placeOf(const std::string& id) { for (auto& m : kPatchMap) if (id == m.id) return &m; return nullptr; }
+inline int valueIn(const Raw& r, const std::string& id) { const auto* m = placeOf(id); return m && isPatch(r) ? valueOf(r, *m) : -1; }
+inline bool putValue(Raw& r, const std::string& id, int v)
+{
+    const auto* m = placeOf(id); if (!m || !isPatch(r) || v < 0 || v >= (1 << m->width)) return false;
+    if (m->width == 14) { r[m->byte] = uint8_t(v >> 7); r[size_t(m->byte) + 1] = uint8_t(v & 127); return true; }
+    const int mask = ((1 << m->width) - 1) << m->shift; r[m->byte] = uint8_t(((r[m->byte] & ~mask) | (v << m->shift)) & 127); return true;
+}
+// Did the synth take a value we sent? Compares its sound before and after. Ignored: nothing at all changed in the sound.
+enum class Taken { Yes, Ignored, Other, Unknown };
+inline Taken taken(const Raw& before, const Raw& after, const std::string& id, int v)
+{
+    const int now = valueIn(after, id); if (now < 0) return Taken::Unknown; if (now == v) return Taken::Yes;
+    if (!isPatch(before)) return Taken::Unknown; return soundDiff(before, after) == 0 ? Taken::Ignored : Taken::Other;
+}
+inline std::string kindOf(const std::string& id) { return id.substr(0, id.rfind('_')); }   // cc, nrpn_0, nrpn_1: taken or ignored as a kind
+
 inline std::string hex(const Raw& r, size_t most = 4096)
 { static const char* d = "0123456789ABCDEF"; std::string s; for (size_t i = 0; i < r.size() && i < most; ++i) { if (i) s += ' '; s += d[r[i] >> 4]; s += d[r[i] & 15]; } return s; }
 
@@ -79,6 +97,7 @@ struct Port
     // Global and audio settings (NRPN 64:x). -1 until the synth sent the value or we set it: never show a guess.
     virtual int global(const std::string&) { return -1; }
     virtual void setGlobal(const std::string&, int) {}
+    virtual std::vector<std::pair<std::string, int>> takeMoved() { return {}; }   // the controls of the sound that were sent since the last call
     virtual unsigned heard() { return 0; }       // counts MIDI messages from the synth
     virtual std::string lastValueText() { return {}; }   // the value of that control in words
     virtual std::pair<std::string, int> lastMoved() { return { {}, 0 }; }   // name and value of the last control that moved

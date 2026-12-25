@@ -85,7 +85,7 @@ jobs:
   macos:
     needs: manual
     if: ${{ inputs.skip_macos != true }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

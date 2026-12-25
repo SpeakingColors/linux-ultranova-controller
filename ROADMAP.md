@@ -1,7 +1,7 @@
 # Roadmap: UltraNova controller
 
 ## Now
-- [ ] Try v0.8.2 on a real UltraNova: presets, Patch Up and Down, tweak knobs, modulation slots, effects
+- [ ] Try v0.8.3 on a real UltraNova: effect knobs, envelope knobs, tweak knobs, modulation slots (Patch Up and Down work)
 - [ ] Confirm two controls that the UltraNova document leaves out: arpeggiator swing (NRPN 1:68) and effects send (CC 58)
 - [ ] Try it in Bitwig and Studio One, on Linux and macOS
 
@@ -11,6 +11,7 @@
 - [ ] Drag a bank out of the window; own category and genre lists
 
 ## Done
+- [x] 0.8.3: effect knobs reachable, waveforms by dragging, envelope knobs, a check that the synth took each control
 - [x] 0.8.2: arpeggiator swing, effects send as a normal automatable control, much smaller download
 - [x] 0.8.1: lists as in the user guide, words in automation lanes, pre-glide
 - [x] 0.8.0: preset browser, all LFOs, envelopes, 20 modulation slots, settings of every effect, live Animate page

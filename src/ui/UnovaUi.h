@@ -206,7 +206,7 @@ public:
     std::function<void(WaveDial&)> onOpen;
     WaveDial(juce::RangedAudioParameter* p, juce::Colour c) : param(p), colour(c)
     {
-        setMouseCursor(juce::MouseCursor::PointingHandCursor); setTooltip("Click to choose a waveform");
+        setMouseCursor(juce::MouseCursor::PointingHandCursor); setTooltip("Hold and drag up or down to go through the waveforms while you play. Click to see them all.");
         if (p) { attach = std::make_unique<juce::ParameterAttachment>(*p, [this](float v) { index = juce::jlimit(0, waveCount() - 1, juce::roundToInt(v)); repaint(); }); attach->sendInitialUpdate(); }
     }
     void followShape(juce::RangedAudioParameter* q)
@@ -226,11 +226,20 @@ public:
         g.fillEllipse(c.x - 28 * u, c.y - 28 * u, 56 * u, 56 * u); g.setColour(colour); g.drawEllipse(c.x - 28 * u, c.y - 28 * u, 56 * u, 56 * u, 1.2f * u);
         g.setColour(juce::Colour(0xff0B0C0E)); g.fillEllipse(c.x - 18 * u, c.y - 18 * u, 36 * u, 36 * u); g.setColour(juce::Colour(0xff3A3D44)); g.drawEllipse(c.x - 18 * u, c.y - 18 * u, 36 * u, 36 * u, u);
         g.setColour(colour); g.strokePath(wavePath(index, { at(14, 22).x, at(14, 22).y, 36 * u, 22 * u }, amount), juce::PathStrokeType(2.4f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (scrolling) { const auto b = juce::Rectangle<float>(c.x - 30 * u, c.y + 17 * u, 60 * u, 12 * u); g.setColour(juce::Colour(0xff15171C)); g.fillRoundedRectangle(b, 3 * u); g.setColour(juce::Colours::white); g.setFont(makeFont(600, false, 8.0f * u)); g.drawText(juce::String(index + 1) + " " + waveShort(index), b, juce::Justification::centred, false); return; }
         g.setFont(makeFont(400, false, 5.0f * u)); g.drawText(waveName(index).toLowerCase(), juce::Rectangle<float>(c.x - 26 * u, c.y + 20 * u, 52 * u, 8 * u), juce::Justification::centred, false);
     }
-    void mouseDown(const juce::MouseEvent&) override { if (onOpen) onOpen(*this); }
+    void mouseDown(const juce::MouseEvent&) override { start = index; scrolling = false; }
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (!attach) return; if (!scrolling) { if (std::abs(e.getDistanceFromDragStartY()) < kStepPx) return; scrolling = true; attach->beginGesture(); }
+        const int to = juce::jlimit(0, waveCount() - 1, start - e.getDistanceFromDragStartY() / kStepPx); if (to != index) attach->setValueAsPartOfGesture((float) to); repaint();
+    }
+    void mouseUp(const juce::MouseEvent&) override { if (scrolling) { scrolling = false; attach->endGesture(); repaint(); } else if (onOpen) onOpen(*this); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (w.deltaY != 0.0f) choose(juce::jlimit(0, waveCount() - 1, index + (w.deltaY > 0 ? 1 : -1))); }
 private:
-    juce::RangedAudioParameter* param; std::unique_ptr<juce::ParameterAttachment> attach, shapeAttach; int index = 2; float amount = -1.0f;
+    static constexpr int kStepPx = 7;   // how far the mouse moves per waveform
+    juce::RangedAudioParameter* param; std::unique_ptr<juce::ParameterAttachment> attach, shapeAttach; int index = 2, start = 2; bool scrolling = false; float amount = -1.0f;
 };
 
 // The pop-up grid: one tile per waveform with its number, name and shape.
@@ -360,14 +369,15 @@ public:
         const float dash[2] = { 3, 3 }; g.setColour(juce::Colour(0xff2C3B52));
         for (int i = 1; i <= 3; ++i) { juce::Line<float> l(p[(size_t) i].x, 6, p[(size_t) i].x, (float) getHeight() - 6); juce::Path dl; juce::PathStrokeType(1).createDashedStroke(dl, juce::Path(), dash, 2); g.drawDashedLine(l, dash, 2, 1.0f); }
         g.setColour(juce::Colour(0xff7EE3E8)); g.strokePath(path, juce::PathStrokeType(2.0f));
-        for (int i = 1; i <= 4; ++i) { g.setColour(juce::Colour(0xff0D1B2E)); g.fillEllipse(p[(size_t) i].x - 3.5f, p[(size_t) i].y - 3.5f, 7, 7); g.setColour(juce::Colour(0xff7EE3E8)); g.drawEllipse(p[(size_t) i].x - 3.5f, p[(size_t) i].y - 3.5f, 7, 7, 1.6f); }
+        for (int i = 1; i <= 4; ++i) { const bool on = i == hover || i == grab; const auto d = juce::Rectangle<float>(on ? 11.0f : 9.0f, on ? 11.0f : 9.0f).withCentre(p[(size_t) i]); g.setColour(juce::Colour(on ? 0xff7EE3E8 : 0xff0D1B2E)); g.fillEllipse(d); g.setColour(juce::Colour(0xff7EE3E8)); g.drawEllipse(d, 1.6f); }
     }
     void mouseMove(const juce::MouseEvent& e) override
     {
         const int h = hit(e.position); setMouseCursor(h > 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
         static const char* nm[5] = { "", "Attack time, drag left or right", "Decay time and sustain level, drag", "Sustain time, drag left or right", "Release time, drag left or right" };
-        setTooltip(h > 0 ? juce::String(nm[h]) + " (plain controller values, time scale illustrative)" : "Amp envelope");
+        if (h != hover) { hover = h; repaint(); } setTooltip(h > 0 ? juce::String(nm[h]) + " (plain controller values, time scale illustrative)" : "Drag the four dots, or use the knobs below");
     }
+    void mouseExit(const juce::MouseEvent&) override { hover = 0; repaint(); }
     void mouseDown(const juce::MouseEvent& e) override
     {
         grab = hit(e.position); if (grab < 1) return; start = e.position; v0 = { pget(A), pget(D), pget(S), pget(ST), pget(R) }; k0 = scale();
@@ -394,9 +404,9 @@ private:
         const float x1 = left + (24 + pget(A) / 127 * 70) * k, x2 = x1 + (24 + pget(D) / 127 * 70) * k, x3 = x2 + (24 + pget(ST) / 127 * 50) * k, x4 = x3 + (24 + pget(R) / 127 * 70) * k;
         return { juce::Point<float>(left, bottom), { x1, top }, { x2, yS }, { x3, yS }, { x4, bottom } };
     }
-    int hit(juce::Point<float> m) const { const auto p = pts(); for (int i = 4; i >= 1; --i) if (p[(size_t) i].getDistanceFrom(m) < 9.0f) return i; return 0; }
+    int hit(juce::Point<float> m) const { const auto p = pts(); int best = 0; float d = 14.0f; for (int i = 4; i >= 1; --i) if (const float x = p[(size_t) i].getDistanceFrom(m); x < d) { d = x; best = i; } return best; }
     float sig5() const { return pget(A) + pget(D) * 131 + pget(S) * 17011 + pget(ST) * 997 + pget(R) * 10007; }
-    juce::RangedAudioParameter *A, *D, *S, *ST, *R; float last = -1, k0 = 1; int grab = 0; juce::Point<float> start; std::array<float, 5> v0{};
+    juce::RangedAudioParameter *A, *D, *S, *ST, *R; float last = -1, k0 = 1; int grab = 0, hover = 0; juce::Point<float> start; std::array<float, 5> v0{};
 };
 
 // Filter types in the order of the maker's list ("14 types"). Which controller value picks which type is not in the document: assumed value 0..13 in this order.
@@ -558,6 +568,11 @@ public:
         origin = u.getPosition(); setBounds(u.toNearestInt()); setMouseCursor(juce::MouseCursor::PointingHandCursor);
         setTooltip("Effects: click a slot to edit it, click an effect to put it in that slot, click a routing to choose it");
     }
+    bool hitTest(int x, int y) override   // only its own parts: the knobs of the effect and of the slots lie inside its bounds
+    {
+        const auto p = juce::Point<int>(x, y).toFloat() + origin; if (list.contains(p)) return true;
+        for (auto& r : tl) if (r.contains(p)) return true; for (auto& r : rt) if (r.contains(p)) return true; return false;
+    }
     int cur() const { return juce::jlimit(0, 4, *sel); }
     int effect() const { return juce::jlimit(0, fxNames().size() - 1, juce::roundToInt(pget(slots[(size_t) cur()]))); }
     juce::Rectangle<float> cell(int i) const   // BYPASS spans both columns, the rest is two columns
@@ -661,16 +676,23 @@ public:
         }
         g.setColour(juce::Colour(0xff99AAAA)); g.setFont(makeFont(400, false, 7.0f)); g.drawText(lfoNames()[idx], getLocalBounds().withTrimmedTop(getHeight() - 14), juce::Justification::centred);
     }
-    void mouseDown(const juce::MouseEvent&) override
+    void mouseDown(const juce::MouseEvent&) override { start = juce::roundToInt(pget(param)); scrolling = false; }
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (!param) return; if (!scrolling) { if (std::abs(e.getDistanceFromDragStartY()) < 7) return; scrolling = true; param->beginChangeGesture(); }
+        const int to = juce::jlimit(0, lfoNames().size() - 1, start - e.getDistanceFromDragStartY() / 7); if (to != juce::roundToInt(pget(param))) pset(param, (float) to); refresh();
+    }
+    void mouseUp(const juce::MouseEvent&) override { if (scrolling) { scrolling = false; param->endChangeGesture(); } else openMenu(); }
+private:
+    void openMenu()
     {
         if (!param) return; juce::PopupMenu m; const int cur = juce::roundToInt(pget(param));
         for (int i = 0; i < lfoNames().size(); ++i) m.addItem(i + 1, lfoNames()[i], true, i == cur);
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, safe = juce::Component::SafePointer<LfoWindow>(this)](int r)
             { if (safe != nullptr && r > 0 && param) { param->beginChangeGesture(); pset(param, (float) (r - 1)); param->endChangeGesture(); repaint(); } });
     }
-private:
-    void tip() { setTooltip(juce::String("LFO waveform: ") + lfoNames()[juce::jlimit(0, lfoNames().size() - 1, juce::roundToInt(pget(param)))] + " (click to choose, stepped patterns illustrative)"); }
-    juce::RangedAudioParameter* param; float last = -1;
+    void tip() { setTooltip(juce::String("LFO waveform: ") + lfoNames()[juce::jlimit(0, lfoNames().size() - 1, juce::roundToInt(pget(param)))] + " (hold and drag up or down to go through them, click for the list; stepped patterns illustrative)"); }
+    juce::RangedAudioParameter* param; float last = -1; int start = 0; bool scrolling = false;
 };
 
 // A knob wired to one parameter (or disabled at the mockup's resting angle when there is none).
@@ -803,9 +825,9 @@ public:
     void list(juce::RangedAudioParameter* p, const juce::String& name, int lo, int hi, std::function<juce::String(int)> t)
     {
         attach.reset(); param = nullptr; choice = p; text = [name, t](double v) { return name + ": " + t(juce::roundToInt(v)); }; setRange(lo, hi, 1.0); setEnabled(true); setDoubleClickReturnValue(true, juce::jlimit((double) lo, (double) hi, (double) p->convertFrom0to1(p->getDefaultValue())));
-        refresh(); onDragStart = [p] { p->beginChangeGesture(); }; onDragEnd = [p] { p->endChangeGesture(); }; onValueChange = [this, p] { pset(p, (float) getValue()); };
+        refresh(); updateTip(); onDragStart = [p] { p->beginChangeGesture(); }; onDragEnd = [p] { p->endChangeGesture(); }; onValueChange = [this, p] { pset(p, (float) getValue()); };
     }
-    void refresh() { if (choice && !isMouseButtonDown()) setValue(pget(choice), juce::dontSendNotification); }
+    void refresh() { if (choice && !isMouseButtonDown() && (float) getValue() != pget(choice)) { setValue(pget(choice), juce::dontSendNotification); updateTip(); } }
     juce::RangedAudioParameter* choice = nullptr;
     juce::String why;   // what to say when there is nothing to control
     void valueChanged() override { updateTip(); }
@@ -818,6 +840,30 @@ public:
     }
 private:
     juce::RangedAudioParameter* param; std::unique_ptr<juce::SliderParameterAttachment> attach; std::function<juce::String(double)> text;
+};
+// Attack, decay, sustain and release as four knobs under the envelope graph, with their values.
+class EnvKnobs : public juce::Component
+{
+public:
+    EnvKnobs(std::array<juce::RangedAudioParameter*, 4> p, juce::LookAndFeel& laf, juce::Rectangle<float> graph) : ps(p)
+    {
+        setBounds(juce::Rectangle<float>(graph.getX(), graph.getBottom() + 5, graph.getWidth(), 60).toNearestInt()); setInterceptsMouseClicks(false, true);
+        for (int i = 0; i < 4; ++i) { auto k = std::make_unique<Knob>(ps[(size_t) i], 0.0f, laf); k->setBounds(cell(i).withSizeKeepingCentre(36, 36).withY(0)); addAndMakeVisible(*k); knobs.push_back(std::move(k)); }
+    }
+    ~EnvKnobs() override { knobs.clear(); }
+    void refresh() { float s = 0; for (auto* p : ps) s = s * 131 + pget(p); if (s != last) { last = s; repaint(); } }
+    void paint(juce::Graphics& g) override
+    {
+        static const char* n[4] = { "Attack", "Decay", "Sustain", "Release" };
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto c = cell(i); g.setFont(makeFont(400, false, 10.0f)); g.setColour(juce::Colour(0xffC5CAD6)); g.drawText(n[i], c.withY(36).withHeight(12), juce::Justification::centred, false);
+            g.setColour(juce::Colour(0xff7EE3E8)); g.drawText(juce::String(juce::roundToInt(pget(ps[(size_t) i]))), c.withY(47).withHeight(12), juce::Justification::centred, false);
+        }
+    }
+private:
+    juce::Rectangle<int> cell(int i) const { return { getWidth() * i / 4, 0, getWidth() / 4, getHeight() }; }
+    std::array<juce::RangedAudioParameter*, 4> ps; std::vector<std::unique_ptr<Knob>> knobs; float last = -1;
 };
 }
 #include "Animate.h"
@@ -840,7 +886,7 @@ public:
     Content(juce::AudioProcessor& p) : proc(p) { setSize(kW, kH); setOpaque(true); startTimerHz(20); }
     LinkHooks link; std::unique_ptr<Strip> strip; bool fresh = false;   // fresh: a new plugin without saved values shows the synth's sound, a saved project keeps its own
     void makeStrip() { if (strip) return; strip = std::make_unique<Strip>(link, [](float px) { return makeFont(400, false, px); }, standalone); strip->setBounds(kCheek, kPageH, kW - 2 * kCheek, kH - kPageH); addAndMakeVisible(*strip); }
-    ~Content() override { stopTimer(); knobs.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); }
+    ~Content() override { stopTimer(); knobs.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); envKnobs.reset(); fxBoxes.clear(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); libView.reset(); }
 
     void openParams()
     {
@@ -942,20 +988,39 @@ public:
         if (port == nullptr) return; const auto now = juce::Time::getMillisecondCounter(); const auto ms = (long long) juce::Time::getMillisecondCounterHiRes(); using S = dev::Reader::State;
         if (!started) { started = true; seq = port->programSeq(); lookHere = !(standalone || fresh); refreshAt = now + 900; }   // the app shows the synth's sound at once; in a DAW the project's saved values stay and only the name is read
         if (pendingStep != 0) { if (port->program() >= 0 && port->bank() >= 0) { const int d = pendingStep; pendingStep = 0; note.clear(); step(d); } else if (now - pendingAt > 1600 && quiet.state != S::Busy) { const int d = pendingStep; pendingStep = 0; const int to = d > 0 ? 0 : 511; goTo(to / 128, to % 128); } }   // the synth does not tell: start at the first (or last) patch
-        if (port->programSeq() != seq) { seq = port->programSeq(); here->located = port->bank() >= 0; aim = here->located ? port->bank() * 128 + port->program() : -1; aimTries = 9; lookHere = false; edits.clear(); editStage = 0; if (quiet.state == S::Busy) quiet.cancel(); refreshAt = now + 250; if (libView) libView->showWhere(); }
+        if (port->programSeq() != seq) { seq = port->programSeq(); here->located = port->bank() >= 0; aim = here->located ? port->bank() * 128 + port->program() : -1; aimTries = 9; lookHere = false; edits.clear(); editStage = 0; check.clear(); checking = false; if (quiet.state == S::Busy) quiet.cancel(); refreshAt = now + 250; if (libView) libView->showWhere(); }
         if (libView && libView->busy()) return;
         if (quiet.state == S::Busy)
         {
             quiet.tick(ms, *port); if (quiet.state == S::Busy) return;
-            if (quiet.state == S::Failed) { if (editStage) { editStage = 0; edits.clear(); say("No answer"); } if (!linked) refreshAt = now + 3000; quiet.cancel(); return; }
+            if (quiet.state == S::Failed) { if (editStage) { editStage = 0; edits.clear(); say("No answer"); } if (!linked) refreshAt = now + 3000; if (checking) { checking = false; check.clear(); } quiet.cancel(); return; }
             const auto got = quiet.patches.front(); quiet.cancel();
+            if (checking) { checking = false; compare(got); return; }
             if (editStage == 1) { edited = got; for (auto& e : edits) e.change(edited); edits.clear(); if (!port->sendSysex(dev::forEditBuffer(edited))) say("Try again"); editStage = 2; refreshAt = now + 300; return; }
             if (editStage == 2) { editStage = 0; if (dev::soundDiff(got, edited) > 8) say("Not taken by synth"); accept(got, false); return; }
             arrived(got, now); return;
         }
+        if (auto m = port->takeMoved(); !m.empty()) { for (auto& [id, v] : m) check[id] = v; checkAt = now + 450; checking = false; }
         if (refreshAt != 0 && now >= refreshAt) { refreshAt = 0; quiet.startCurrent(ms, *port); }
         else if (refreshAt == 0 && !edits.empty() && editStage == 0 && now >= editAt) { editStage = 1; quiet.startCurrent(ms, *port); }
+        else if (linked && refreshAt == 0 && editStage == 0 && !check.empty() && now >= checkAt && !juce::Component::isMouseButtonDownAnywhere()) { checking = true; quiet.startCurrent(ms, *port); }
     }
+    // A moment after a knob was moved: did the synth take it? If it ignores that kind of message, the value goes over inside the whole
+    // sound instead (temporary memory, nothing stored). What was found is written to knob-log.txt in the library folder.
+    void compare(const dev::Raw& got)
+    {
+        if (auto m = port->takeMoved(); !m.empty()) { for (auto& [id, v] : m) check[id] = v; checkAt = juce::Time::getMillisecondCounter() + 450; return; }   // moved again meanwhile: look later
+        const auto before = here->raw; const auto list = std::move(check); check.clear(); accept(got, false);
+        for (auto& [id, v] : list)
+        {
+            const auto r = dev::taken(before, got, id, v); auto& ok = kinds[dev::kindOf(id)]; if (r == dev::Taken::Yes && dev::valueIn(before, id) != v) ok = true;
+            const bool over = r == dev::Taken::Ignored && !ok; if (over) editSound("knob " + juce::String(id), [id = id, v = v](dev::Raw& raw) { dev::putValue(raw, id, v); });
+            knobLog[id] = jstr(id) + ": sent " + juce::String(v) + ", synth has " + juce::String(dev::valueIn(got, id)) + ", " + (r == dev::Taken::Yes ? "taken" : r == dev::Taken::Unknown ? "place in the sound not known" : r == dev::Taken::Other ? "something else changed" : over ? "ignored, sent with the whole sound" : "not changed");
+        }
+        juce::String t("UltraNova Controller, what the synth did with the last knob moves. This file stays on your computer.\n"); for (auto& [id, line] : knobLog) t << line << "\n";
+        const juce::File root = getLibraryRoot ? getLibraryRoot() : defaultLibraryRoot(); root.createDirectory(); root.getChildFile("knob-log.txt").replaceWithText(t);
+    }
+    std::map<std::string, int> check; std::map<std::string, bool> kinds; std::map<std::string, juce::String> knobLog; juce::uint32 checkAt = 0; bool checking = false;
     void arrived(const dev::Raw& got, juce::uint32 now)
     {
         if (aim >= 0)
@@ -975,7 +1040,7 @@ public:
     {
         if (libView && libView->storing()) { if (key != "lib") libView->say("Storing in the synth. This page stays open until it is done."); return; }
         closeParams();
-        knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); globals.clear(); slotEditor.reset(); tabs.clear(); bitBoxes.clear(); gator.reset(); tint.clear(); usedRuns.clear(); fxValues.clear(); fxTexts.clear(); tweakBoxes.clear(); pads.reset(); libView.reset(); live.clear(); align.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); auto ids = knobMap().at(key);
+        knobs.clear(); dials.clear(); fields.clear(); faders.clear(); bars.clear(); envGraph.reset(); envKnobs.reset(); fxBoxes.clear(); filterDials.clear(); dropdowns.clear(); lfoViews.clear(); routeView.reset(); matrixView.reset(); fxView.reset(); bitSwitches.clear(); globals.clear(); slotEditor.reset(); tabs.clear(); bitBoxes.clear(); gator.reset(); tint.clear(); usedRuns.clear(); fxValues.clear(); fxTexts.clear(); tweakBoxes.clear(); pads.reset(); libView.reset(); removeChildComponent(&swingLabel); live.clear(); align.clear(); skip.clear(); shown.clear(); picker.reset(); page = key; data = PageData::load(key); auto ids = knobMap().at(key);
         if (key == "mod")
         {
             const int l = 70 + 9 * lfoSel, e = 14 * (envSel - 1); auto n = [](int i) { return "nrpn_0_" + juce::String(i); }; ids = { n(l + 6), n(l + 2), n(l + 4), n(e), n(e + 7), n(e + 10) };
@@ -1056,7 +1121,7 @@ public:
                 live[67] = [this] { return juce::String::fromUTF8("Effect Edit \xc2\xb7 Slot ") + juce::String(fxSel + 1); };
                 std::array<juce::Rectangle<float>, 5> tiles; for (int i = 0; i < 5; ++i) tiles[(size_t) i] = { 515.0f + 122.7f * (float) i, 195.0f, 108.0f, 82.0f };
                 std::array<juce::Rectangle<float>, 8> routes; for (int i = 0; i < 8; ++i) routes[(size_t) i] = { 303.0f + 252.0f * (float) (i % 4), 303.0f + 34.0f * (float) (i / 4), 246.0f, 27.0f };
-                fxView = std::make_unique<FxEditor>(sl, rp, juce::Rectangle<float>(315, 45, 197, 118), tiles, routes, &fxSel); addAndMakeVisible(*fxView);
+                fxView = std::make_unique<FxEditor>(sl, rp, juce::Rectangle<float>(315, 45, 197, 118), tiles, routes, &fxSel); addAndMakeVisible(*fxView); fxView->toBack();   // behind the knobs
                 for (int i = 0; i < 5; ++i) if (auto* q = sl[(size_t) i])
                 {
                     const juce::Rectangle<float> b(tiles[(size_t) i].getX() + 5, 253, 98, 20); TextRun run; run.font = makeFont(400, false, 10.0f); run.col = juce::Colour(0xffDCE3F0);
@@ -1158,6 +1223,7 @@ public:
         {
             const int label = 83 + 2 * k, val = label + 1; skip.insert(val); if (k >= (int) ks.size()) { skip.insert(label); continue; }
             auto& r = data->runs[(size_t) label]; r.r = r.r.withSizeKeepingCentre(56, r.r.getHeight()); live[label] = [t = ks[(size_t) k].label] { return t; }; fxValues.push_back([q = find(ks[(size_t) k].id), fk = ks[(size_t) k]] { return fk.text(juce::roundToInt(pget(q))); });
+            static const char* w[6] = { "fxv0", "fxv1", "fxv2", "fxv3", "fxv4", "fxv5" }; if (auto* q = find(ks[(size_t) k].id)) { fxBoxes.push_back(std::make_unique<FxValue>(q, ks[(size_t) k], place(w[k]))); addAndMakeVisible(*fxBoxes.back()); }
         }
         if (fxShown % 100 == 14)
         {
@@ -1218,6 +1284,8 @@ public:
         {
             envGraph = amp ? std::make_unique<EnvGraph>(find("cc_73"), find("cc_75"), find("cc_70"), find("cc_110"), find("cc_72"), data->env) : mod ? std::make_unique<EnvGraph>(find(en(1)), find(en(2)), find(en(3)), find(en(6)), find(en(4)), data->env) : std::make_unique<EnvGraph>(find("nrpn_0_1"), find("nrpn_0_2"), find("nrpn_0_3"), find("nrpn_0_6"), find("nrpn_0_4"), data->env);
             addAndMakeVisible(*envGraph);
+            envKnobs = std::make_unique<EnvKnobs>(amp ? std::array<juce::RangedAudioParameter*, 4> { find("cc_73"), find("cc_75"), find("cc_70"), find("cc_72") } : mod ? std::array<juce::RangedAudioParameter*, 4> { find(en(1)), find(en(2)), find(en(3)), find(en(4)) }
+                : std::array<juce::RangedAudioParameter*, 4> { find("nrpn_0_1"), find("nrpn_0_2"), find("nrpn_0_3"), find("nrpn_0_4") }, look, data->env); addAndMakeVisible(*envKnobs);
         }
         if (page == 1)
         {
@@ -1251,7 +1319,7 @@ public:
     void timerCallback() override
     {
         follow(); tickCatch(); for (auto& f : globals) f->refresh(); if (linked != lampOn) { lampOn = linked; repaint(30, 728, 30, 30); }
-        for (auto& f : fields) f->refresh(); for (auto& f : faders) f->refresh(); for (auto& b : bars) b->refresh(); if (envGraph) envGraph->refresh(); for (auto& f : filterDials) f->refresh(); for (auto& d : dropdowns) d->refresh(); for (auto& l : lfoViews) l->refresh(); if (routeView) routeView->refresh(); if (matrixView) matrixView->refresh(); if (fxView) fxView->refresh(); for (auto& b : bitSwitches) b->refresh();
+        for (auto& f : fields) f->refresh(); for (auto& f : faders) f->refresh(); for (auto& b : bars) b->refresh(); if (envGraph) envGraph->refresh(); if (envKnobs) envKnobs->refresh(); for (auto& f : filterDials) f->refresh(); for (auto& d : dropdowns) d->refresh(); for (auto& l : lfoViews) l->refresh(); if (routeView) routeView->refresh(); if (matrixView) matrixView->refresh(); if (fxView) fxView->refresh(); for (auto& b : bitSwitches) b->refresh();
         for (auto& k : knobs) k->refresh(); refreshMod(); if (page == "fx" && !isMouseButtonDownAnywhere() && fxEffect() != fxShown) { showPage(page); return; }
         if (!fxValues.empty()) { juce::StringArray t; for (auto& fv : fxValues) t.add(fv()); if (t != fxTexts) { fxTexts = t; repaint(520, 105, 360, 24); } }
         for (auto& b : tweakBoxes) b->refresh(); if (pads) pads->refresh(); if (page == "animate" && !isMouseButtonDownAnywhere() && tweakShown != here->tweak) { showPage(page); return; }
@@ -1325,7 +1393,7 @@ private:
     std::vector<std::unique_ptr<GlobalField>> globals; juce::Rectangle<float> catchBox; int catchRun = -1; bool catching = false; juce::uint32 catchUntil = 0; std::string catchLog; juce::String catchText { "Catch a Globals & Audio dump" };
     juce::AudioProcessor& proc; KnobLook look; juce::String page; std::unique_ptr<PageData> data; std::vector<std::unique_ptr<Knob>> knobs; std::vector<std::unique_ptr<WaveDial>> dials; std::unique_ptr<WavePicker> picker;
     std::vector<std::unique_ptr<Field>> fields;
-    juce::Label swingLabel; std::vector<std::unique_ptr<Fader>> faders; std::vector<std::unique_ptr<Bar>> bars; std::unique_ptr<EnvGraph> envGraph; std::vector<std::unique_ptr<FilterDial>> filterDials; std::vector<std::unique_ptr<Dropdown>> dropdowns; std::vector<std::unique_ptr<LfoWindow>> lfoViews; std::unique_ptr<RouteTiles> routeView; std::unique_ptr<MatrixRows> matrixView; std::unique_ptr<FxEditor> fxView; int fxSel = 0; std::vector<std::unique_ptr<BitSwitch>> bitSwitches; std::unique_ptr<LibraryView> libView; std::map<int, std::function<juce::String()>> live; std::set<int> skip; std::map<int, juce::String> shown; juce::String iconSig;
+    juce::Label swingLabel; std::vector<std::unique_ptr<Fader>> faders; std::vector<std::unique_ptr<Bar>> bars; std::unique_ptr<EnvGraph> envGraph; std::unique_ptr<EnvKnobs> envKnobs; std::vector<std::unique_ptr<FxValue>> fxBoxes; std::vector<std::unique_ptr<FilterDial>> filterDials; std::vector<std::unique_ptr<Dropdown>> dropdowns; std::vector<std::unique_ptr<LfoWindow>> lfoViews; std::unique_ptr<RouteTiles> routeView; std::unique_ptr<MatrixRows> matrixView; std::unique_ptr<FxEditor> fxView; int fxSel = 0; std::vector<std::unique_ptr<BitSwitch>> bitSwitches; std::unique_ptr<LibraryView> libView; std::map<int, std::function<juce::String()>> live; std::set<int> skip; std::map<int, juce::String> shown; juce::String iconSig;
 };
 
 class Editor : public juce::AudioProcessorEditor

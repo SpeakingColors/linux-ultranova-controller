@@ -14,3 +14,21 @@ addEventListener('DOMContentLoaded', () => setTimeout(function go(tries) {
     if (!b) { white++; if (n % 12 === 0) k.textContent = 'C' + (n / 12 - 2); } const base = k.style.background, on = v => { k.style.background = v ? '#6CC9F5' : base; if (v) level = 1; }; k.onpointerdown = e => { down = true; k.releasePointerCapture(e.pointerId); on(1); }; k.onpointerenter = () => down && on(1); k.onpointerleave = k.onpointerup = () => on(0); kb.append(k); }
   addEventListener('pointerup', () => { down = false; }); setInterval(() => { if (document.hidden) return; level = down ? .88 : level * .93; lv.style.width = level * 100 + '%'; }, 40);
 }, 60));
+
+// Attack, decay, sustain and release as knobs under an envelope graph. E holds a, d, s, r (0 to 127); draw redraws the graph.
+window.envKnobs = (env, E, draw) => {
+  if (new URLSearchParams(location.search).has('nostrip')) return () => {};
+  const src = [...document.querySelectorAll('[data-knob]')].filter(k => k.offsetWidth >= 38 && k.offsetWidth <= 50).pop(), host = env.parentElement; if (!src) return () => {};
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  const row = document.createElement('div'); row.style.cssText = `position:absolute;display:flex;left:${env.offsetLeft || env.getBoundingClientRect().left - host.getBoundingClientRect().left}px;top:${env.getBoundingClientRect().bottom - host.getBoundingClientRect().top + 5}px;width:${env.getBoundingClientRect().width}px`; host.appendChild(row);
+  const ks = [['a', 'Attack'], ['d', 'Decay'], ['s', 'Sustain'], ['r', 'Release']].map(([k, name]) => {
+    const c = document.createElement('div'); c.style.cssText = 'flex:1;text-align:center;font-size:10px;line-height:11px;color:#C5CAD6;cursor:ns-resize;touch-action:none;user-select:none'; c.dataset.own = '1'; c.title = name + ': drag up or down, wheel';
+    const n = src.cloneNode(true); n.removeAttribute('data-knob'); n.style.pointerEvents = 'none'; n.style.zoom = 36 / src.offsetWidth; n.style.margin = '0 auto'; const p = n.querySelector('div[style*="rotate("]'), arc = n.querySelector('path');
+    const v = document.createElement('div'); v.style.color = '#7EE3E8'; c.append(n, name, v); row.appendChild(c);
+    const set = x => { E[k] = Math.max(0, Math.min(127, Math.round(x))); draw(); };
+    c.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); c.setPointerCapture(e.pointerId); const y = e.clientY, s = E[k], mv = ev => set(s + (y - ev.clientY) * .6), up = () => { c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); }; c.addEventListener('pointermove', mv); c.addEventListener('pointerup', up); });
+    c.addEventListener('wheel', e => { e.preventDefault(); set(E[k] + (e.deltaY < 0 ? 2 : -2)); }, { passive: false });
+    return () => { v.textContent = E[k]; const deg = -135 + E[k] / 127 * 270; if (p) p.style.transform = `rotate(${deg}deg)`; if (arc) { const z = arc.ownerSVGElement.viewBox.baseVal.width / 2, r = z - 4, at = d => `${(z + r * Math.sin(d * Math.PI / 180)).toFixed(1)},${(z - r * Math.cos(d * Math.PI / 180)).toFixed(1)}`; arc.setAttribute('d', E[k] ? `M${at(-135)} A${r},${r} 0 ${deg > 45 ? 1 : 0} 1 ${at(deg)}` : ''); } };
+  });
+  return () => ks.forEach(f => f());
+};

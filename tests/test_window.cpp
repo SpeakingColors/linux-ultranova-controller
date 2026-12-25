@@ -1,0 +1,84 @@
+// Drives the real plugin window with a pretend mouse against a pretend synth: every control must be reachable, move its parameter and
+// send MIDI. Also checks the fallback for a synth that ignores a kind of message. Writes a picture of every page when given a folder.
+#include "../src/Plugin.cpp"
+#include <iostream>
+#include "SimUltraNova.h"
+
+static int fails = 0, checks = 0;
+static void ok(bool c, const juce::String& what) { ++checks; if (!c) { ++fails; std::cout << "FAIL " << what << "\n"; } }
+static void run(int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil(ms); }
+template <class T> static void collect(juce::Component& c, std::vector<T*>& v) { for (auto* k : c.getChildren()) { if (auto* t = dynamic_cast<T*>(k)) v.push_back(t); collect(*k, v); } }
+static juce::MouseEvent ev(juce::Component& c, juce::Point<float> at, juce::Point<float> down, bool dragged)
+{ const auto t = juce::Time::getCurrentTime(); return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &c, &c, t, down, t, 1, dragged }; }
+static void drag(juce::Component& c, juce::Point<float> from, juce::Point<float> by)
+{ c.mouseDown(ev(c, from, from, false)); for (int i = 1; i <= 4; ++i) c.mouseDrag(ev(c, from + by * (float(i) / 4.0f), from, true)); c.mouseUp(ev(c, from + by, from, true)); }
+
+struct Synth   // answers "current sound" and takes CC, and NRPN unless told not to
+{
+    dev::Raw sound = dev::initPatch(); bool nrpnWorks = true; SimUltraNova rules; int dumps = 0;
+    void pump(CtlProcessor& p, juce::MidiBuffer& in)
+    {
+        juce::AudioBuffer<float> a(2, 512); juce::MidiBuffer m; m.swapWith(in); p.processBlock(a, m);
+        for (const auto e : m)
+        {
+            const auto* d = e.data; const dev::Raw r(d, d + e.numBytes);
+            if (r == dev::requestCurrent()) { auto s = sound; s[7] = 0; in.addEvent(s.data(), int(s.size()), 0); }
+            else if (dev::isPatch(r)) { sound = r; ++dumps; }
+            else if (e.numBytes == 3 && (d[0] & 0xF0) == 0xB0)
+            {
+                std::memset(rules.ccSet, 0, sizeof rules.ccSet); std::memset(rules.nrpnSet, 0, sizeof rules.nrpnSet); rules.receive(d[0], d[1], d[2]);
+                for (int i = 0; i < 128; ++i) if (rules.ccSet[i]) dev::putValue(sound, "cc_" + std::to_string(i), rules.cc[i]);
+                if (nrpnWorks) for (int b = 0; b < 128; ++b) for (int i = 0; i < 128; ++i) if (rules.nrpnSet[b][i]) dev::putValue(sound, "nrpn_" + std::to_string(b) + "_" + std::to_string(i), rules.nrpn[b][i]);
+            }
+        }
+    }
+};
+
+int main(int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui; const auto lib = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("unova_window_test"); lib.deleteRecursively(); lib.createDirectory();
+    auto p = std::make_unique<CtlProcessor>(); p->midiChoice = CtlProcessor::kOff; p->soundChoice = CtlProcessor::kOff; p->libraryRoot = lib.getFullPathName(); p->prepareToPlay(48000, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> edOwner(p->createEditor()); auto* ed = dynamic_cast<unova::Editor*>(edOwner.get()); ed->setVisible(true);
+    Synth synth; juce::MidiBuffer in; auto live = [&](int ms) { for (int i = 0; i < ms; i += 10) { run(10); synth.pump(*p, in); } }; live(1500);
+    std::vector<unova::Content*> cs; collect(*ed, cs); ok(cs.size() == 1, "window"); auto& content = *cs[0]; ok(content.linked, "the synth answers");
+    auto par = [&](const char* id) { for (auto& s : p->slots) if (s.param->paramID == id) return s.param; return (juce::AudioParameterInt*) nullptr; };
+    // is this control on top at its middle?
+    auto reach = [&](juce::Component& c, const juce::String& what)
+    { const auto mid = content.getLocalPoint(&c, c.getLocalBounds().getCentre()); auto* at = content.getComponentAt(mid); ok(at == &c || c.isParentOf(at), what + " is covered at " + mid.toString()); };
+    auto each = [&](const juce::String& page)
+    {
+        std::vector<unova::Knob*> k; collect(content, k); int n = 0; std::vector<juce::Component::SafePointer<unova::Knob>> safe(k.begin(), k.end());
+        for (auto& q : safe)
+        {
+            if (q == nullptr || !q->isVisible() || !q->isEnabled()) continue; const auto what = page + " knob " + juce::String(++n) + " (" + q->getTooltip().upToFirstOccurrenceOf(":", false, false) + ")"; reach(*q, what);
+            const double was = q->getValue(); const bool up = was < (q->getMinimum() + q->getMaximum()) / 2; const auto m = q->getLocalBounds().toFloat().getCentre(); drag(*q, m, { 0, up ? -160.0f : 160.0f });
+            if (q != nullptr) ok(q->getValue() != was, what + " does not turn");
+        }
+        std::vector<unova::Field*> f; collect(content, f); for (auto* q : f) reach(*q, page + " box " + q->getTooltip()); std::vector<unova::Dropdown*> d; collect(content, d); for (auto* q : d) reach(*q, page + " list " + q->getTooltip());
+        std::vector<unova::Bar*> b; collect(content, b); for (auto* q : b) reach(*q, page + " bar " + q->getTooltip()); std::vector<unova::Fader*> fa; collect(content, fa); for (auto* q : fa) reach(*q, page + " fader " + q->getTooltip());
+        std::vector<unova::EnvGraph*> g; collect(content, g); for (auto* q : g) reach(*q, page + " envelope graph"); std::vector<unova::BitSwitch*> bs; collect(content, bs); for (auto* q : bs) reach(*q, page + " switch " + q->getTooltip());
+        std::vector<unova::FxValue*> v; collect(content, v); for (auto* q : v) reach(*q, page + " value " + q->getTooltip()); std::vector<unova::WaveDial*> w; collect(content, w); for (auto* q : w) reach(*q, page + " waveform"); std::vector<unova::FilterDial*> fd; collect(content, fd); for (auto* q : fd) reach(*q, page + " filter window"); std::vector<unova::LfoWindow*> lw; collect(content, lw); for (auto* q : lw) reach(*q, page + " LFO window");
+        std::cout << page << ": " << n << " knobs, " << f.size() << " boxes, " << d.size() << " lists, " << b.size() << " bars, " << v.size() << " effect values\n"; live(60);
+    };
+    auto shot = [&](const juce::String& n) { if (argc < 2) return; run(120); juce::FileOutputStream o(juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]).getChildFile(n + ".png")); o.setPosition(0); o.truncate(); juce::PNGImageFormat().writeImageToStream(ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.5f), o); };
+    for (const char* page : { "osc", "filter", "mod", "animate" }) { ed->showPage(page); live(100); shot(page); each(page); }
+    for (int fx = 0; fx < 15; ++fx)   // the settings of every effect
+    {
+        *par("nrpn_0_99") = fx; live(150); ed->showPage("fx"); live(50); if (fx == 9) shot("fx"); if (fx == 14) shot("fx-gator"); each("fx " + unova::fxNames()[fx]);
+        std::vector<unova::FxValue*> v; collect(content, v); const auto ks = unova::fxKnobs(fx); { std::vector<unova::Knob*> k; collect(content, k); for (size_t i = 0; i < ks.size(); ++i) ok(k[i]->getTooltip().startsWith(ks[i].label + ":"), "tooltip of " + ks[i].label + ": " + k[i]->getTooltip()); } ok(v.size() == ks.size(), "fx values");
+        for (size_t i = 0; i < v.size() && i < ks.size(); ++i) { auto* q = par(ks[i].id.toRawUTF8()); const int was = q->get(); drag(*v[i], v[i]->getLocalBounds().toFloat().getCentre(), { 0, was < (ks[i].lo + ks[i].top() + 1) / 2 ? -40.0f : 40.0f }); ok(q->get() != was, unova::fxNames()[fx] + " value " + ks[i].label); }
+    }
+    ed->showPage("osc"); live(50); { std::vector<unova::WaveDial*> w; collect(content, w); auto* q = par("cc_19"); *q = 10; live(60); const auto m = w[0]->getLocalBounds().toFloat().getCentre();
+        w[0]->mouseDown(ev(*w[0], m, m, false)); w[0]->mouseDrag(ev(*w[0], m + juce::Point<float>(0, -35), m, true)); ok(q->get() == 15, "waveform scrolls while held: " + juce::String(q->get())); shot("osc-scroll"); w[0]->mouseUp(ev(*w[0], m, m, true)); live(60);
+        std::vector<unova::WavePicker*> pk; collect(content, pk); ok(pk.empty(), "no picker after a drag"); drag(*w[0], m, { 0, 0 }); pk.clear(); collect(content, pk); ok(pk.size() == 1, "click opens the picker"); content.closePicker(); }
+    // the synth took it, and the log says so
+    live(1500); *par("nrpn_1_22") = 11; live(1500); ok(dev::valueIn(synth.sound, "nrpn_1_22") == 11, "reverb decay arrives"); ok(synth.dumps == 0, "a synth that takes the knobs never gets a whole sound"); ok(lib.getChildFile("knob-log.txt").loadFileAsString().contains("nrpn_1_22: sent 11, synth has 11, taken"), "log");
+    edOwner = nullptr;
+    // a synth that ignores NRPN gets the value inside the sound; its other values stay
+    {
+        auto p2 = std::make_unique<CtlProcessor>(); p2->midiChoice = CtlProcessor::kOff; p2->soundChoice = CtlProcessor::kOff; p2->libraryRoot = lib.getFullPathName(); p2->prepareToPlay(48000, 512); std::unique_ptr<juce::AudioProcessorEditor> e2(p2->createEditor());
+        Synth s2; s2.nrpnWorks = false; juce::MidiBuffer i2; auto live2 = [&](int ms) { for (int i = 0; i < ms; i += 10) { run(10); s2.pump(*p2, i2); } }; live2(1800); const auto before = s2.sound;
+        for (auto& s : p2->slots) if (s.param->paramID == "nrpn_1_22") *s.param = 33; live2(2500); ok(dev::valueIn(s2.sound, "nrpn_1_22") == 33, "fallback: the value arrives"); ok(dev::soundDiff(before, s2.sound) == 1, "fallback: nothing else changes"); ok(s2.dumps == 1, "fallback: sent once, " + juce::String(s2.dumps));
+    }
+    std::cout << checks << " checks, " << fails << " failed\n"; p = nullptr; return fails ? 1 : 0;
+}

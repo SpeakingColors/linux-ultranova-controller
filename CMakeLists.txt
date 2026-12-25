@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraNovaController VERSION 0.8.2 LANGUAGES C CXX)
+project(UltraNovaController VERSION 0.8.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -42,4 +42,12 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
     target_compile_definitions(UltraNovaController PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
     target_link_libraries(UltraNovaController PRIVATE UltraNovaControllerData cat_ui::cat_ui juce::juce_audio_utils juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     clap_juce_extensions_plugin(TARGET UltraNovaController CLAP_ID "com.studio87.ultranovacontroller" CLAP_FEATURES instrument synthesizer)
+
+    # The real plugin and window with a pretend mouse: build with --target window_test, run with xvfb-run
+    juce_add_console_app(window_test PRODUCT_NAME window_test NEEDS_CURL FALSE)
+    target_sources(window_test PRIVATE tests/test_window.cpp)
+    target_include_directories(window_test PRIVATE src)
+    target_compile_definitions(window_test PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="UltraNova Controller" JucePlugin_VersionString="test" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=1)
+    set_target_properties(window_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    target_link_libraries(window_test PRIVATE UltraNovaControllerData cat_ui::cat_ui juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()

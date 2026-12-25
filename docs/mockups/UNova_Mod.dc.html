@@ -99,7 +99,7 @@ function setupEnv(){
   function drawE(){var q=pts(),p=q.p,path=env.querySelector('path'),ls=env.querySelectorAll('line');
     path.setAttribute('d','M'+p.map(function(a){return a[0].toFixed(1)+','+a[1].toFixed(1);}).join(' L'));
     for(var i=0;i<4;i++){cs[i].setAttribute('cx',p[i+1][0]);cs[i].setAttribute('cy',p[i+1][1]);cs[i].style.cursor='grab';}
-    for(var j=0;j<ls.length&&j<3;j++){ls[j].setAttribute('x1',p[j+1][0]);ls[j].setAttribute('x2',p[j+1][0]);}}
+    for(var j=0;j<ls.length&&j<3;j++){ls[j].setAttribute('x1',p[j+1][0]);ls[j].setAttribute('x2',p[j+1][0]);}if(E.show)E.show();}
   function drawB(i){bars[i].firstElementChild.style.width=(bv[i]/127*100)+'%';if(i===5)E.t=bv[5];}
   bars.forEach(function(b,i){var box=b.parentElement;box.style.cursor='ew-resize';box.style.touchAction='none';box.title='Envelope 6 '+bn[i].toLowerCase()+': drag left or right, wheel';
     function at(ev){var r=b.getBoundingClientRect();bv[i]=Math.max(0,Math.min(127,Math.round(127*(ev.clientX-r.left)/r.width)));drawB(i);if(i===5)drawE();}
@@ -112,7 +112,7 @@ function setupEnv(){
   env.addEventListener('pointermove',function(e){if(!drag)return;var dx=(e.clientX-drag.x)*drag.sx,dy=(e.clientY-drag.y)*drag.sy,v=drag.v,c=function(n){return Math.max(0,Math.min(127,Math.round(n)));},f=70*SC*drag.k;
     if(drag.h===1)E.a=c(v.a+dx*127/f);else if(drag.h===2){E.d=c(v.d+dx*127/f);E.s=c(v.s-dy*127/(B-T));}
     else if(drag.h===3){E.t=c(v.t+dx*127/(50*SC*drag.k));bv[5]=E.t;drawB(5);}else E.r=c(v.r+dx*127/f);drawE();});
-  env.addEventListener('pointerup',function(){drag=null;});env.title='Envelope 6: drag the dots (attack, decay and sustain level, sustain time, release)';drawE();
+  env.addEventListener('pointerup',function(){drag=null;});env.title='Envelope 6: drag the dots (attack, decay and sustain level, sustain time, release)';E.show=window.envKnobs?envKnobs(env,E,drawE):null;drawE();
 }
 function setupMatrix(){
   var SRC=["Direct","ModWheel","AftTouch","Express","Velocity","Keyboard","Lfo1+","Lfo1+/-","Lfo2+","Lfo2+/-","Lfo3+","Lfo3+/-","Env1Amp","Env2Filt","Env3","Env4","Env5","Env6"];

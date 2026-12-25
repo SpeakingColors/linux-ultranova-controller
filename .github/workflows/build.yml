@@ -17,7 +17,7 @@ jobs:
     needs: core-tests
     strategy:
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-latest, macos-15-intel]
       fail-fast: false
     runs-on: ${{ matrix.os }}
     steps:
@@ -26,12 +26,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++ pkg-config libasound2-dev libx11-dev libxinerama-dev libxext-dev \
-            libxrandr-dev libxcursor-dev libfreetype-dev libfontconfig1-dev libgl-dev
+            libxrandr-dev libxcursor-dev libfreetype-dev libfontconfig1-dev libgl-dev xvfb
       - run: git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git third_party/JUCE
       - shell: bash
         run: |
           set -o pipefail
           (cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release --parallel 4) 2>&1 | tee build.log
+      - if: runner.os == 'Linux'
+        name: every control of the window answers the mouse
+        run: |
+          cmake --build build --target window_test --parallel 4 > window.log 2>&1 || { grep error window.log | head -5; exit 1; }
+          xvfb-run -a -s "-screen 0 2560x1440x24" "$(find build -name window_test -type f -perm -u+x | head -1)" | grep -E "FAIL|checks" | tee w.txt; grep -q " 0 failed" w.txt
       - if: failure()
         shell: bash
         run: grep -E "error|Error" build.log | head -15 | while IFS= read -r l; do echo "::error::${l:0:400}"; done

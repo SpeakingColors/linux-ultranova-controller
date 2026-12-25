@@ -5,4 +5,5 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); p = root + "
 mark = 'type="application/json">'; a = s.index(mark) + len(mark); b = s.index("</script>", a); d = json.loads(s[a:b])
 for k in d["pages"]:
     t = open("%s/docs/mockups/%s.dc.html" % (root, k), encoding="utf-8").read(); d["pages"][k] = "\n".join(l for l in t.split("\n") if "fonts.googleapis.com" not in l)
+for k in d["js"]: d["js"][k] = open(root + "/docs/mockups/" + k, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(s[:a] + json.dumps(d, ensure_ascii=False).replace("<!", "\\u003c!").replace("</", "\\u003c/").replace("<s", "\\u003cs") + s[b:])

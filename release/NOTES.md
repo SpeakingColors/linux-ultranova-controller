@@ -1,4 +1,12 @@
-**UltraNova Controller v0.8.2**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.3**, for the Novation UltraNova: VST3, CLAP and standalone app.
+
+**Fixed in 0.8.3**
+- Effects page: the knobs could not be turned, because an invisible layer lay over them. That covered the effect settings, the slot amounts, feedback and the FX wet level. The blue values can be dragged now too.
+
+**New in 0.8.3**
+- Hold a waveform window (oscillators and LFOs) and drag up or down to go through the shapes while you play. A click still opens the full list.
+- Attack, decay, sustain and release knobs under every envelope graph, and bigger dots on the graph.
+- After you move a control, the window checks that the synth took it. If it ignored it, the value is sent inside the whole sound instead. Not yet confirmed on the synth.
 
 **New in 0.8.2**
 - Arpeggiator swing (Effects page). The UltraNova document leaves it out; the number comes from Novation's MiniNova chart and fits real UltraNova patches. Not yet confirmed on the synth.

@@ -28,6 +28,28 @@ inline std::vector<FxKnob> fxKnobs(int effect)   // the order of fxNames()
     return {};
 }
 
+// The blue value of an effect setting: drag up or down, wheel, double click resets, click for the list when it has names. The page draws the text.
+class FxValue : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    FxValue(juce::RangedAudioParameter* p, FxKnob k, juce::Rectangle<float> box) : param(p), fk(std::move(k))
+    { setBounds(box.toNearestInt()); setMouseCursor(fk.names.isEmpty() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::PointingHandCursor); setTooltip(fk.label + ": drag up or down, wheel, double click resets" + (fk.names.isEmpty() ? "" : ", click for the list")); }
+    void mouseDown(const juce::MouseEvent&) override { start = juce::roundToInt(pget(param)); moved = false; param->beginChangeGesture(); }
+    void mouseDrag(const juce::MouseEvent& e) override { const int px = fk.names.isEmpty() ? 2 : 8, d = e.getDistanceFromDragStartY() / px; if (d != 0) moved = true; if (moved) set(start - d); }
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        param->endChangeGesture(); if (moved || fk.names.isEmpty() || e.getNumberOfClicks() > 1) return;
+        juce::PopupMenu m; m.setLookAndFeel(&getLookAndFeel()); for (int i = 0; i < fk.names.size(); ++i) m.addItem(i + 1, fk.names[i], true, fk.lo + i == juce::roundToInt(pget(param)));
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [safe = juce::Component::SafePointer<FxValue>(this)](int r) { if (safe != nullptr && r > 0) safe->one(safe->fk.lo + r - 1); });
+    }
+    void mouseDoubleClick(const juce::MouseEvent&) override { one(juce::roundToInt(param->convertFrom0to1(param->getDefaultValue()))); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (w.deltaY != 0.0f) one(juce::roundToInt(pget(param)) + (w.deltaY > 0 ? 1 : -1)); }
+private:
+    void set(int v) { v = juce::jlimit(fk.lo, fk.top(), v); if (v != juce::roundToInt(pget(param))) pset(param, (float) v); }
+    void one(int v) { param->beginChangeGesture(); set(v); param->endChangeGesture(); }
+    juce::RangedAudioParameter* param; FxKnob fk; int start = 0; bool moved = false;
+};
+
 // A row of small buttons: LFO 1 2 3, envelope 3 4 5 6, pages of the slot list.
 class Tabs : public juce::Component, public juce::SettableTooltipClient
 {

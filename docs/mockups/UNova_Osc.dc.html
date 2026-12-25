@@ -201,6 +201,7 @@ document.addEventListener('click',function(e){
   if(pop&&!e.target.closest('[role=dialog]')){close();if(!dial)return;}
   if(!dial){return;}
   if(!e.target.closest('svg[aria-label^="Waveform"]'))return;
+  if(dial._moved){dial._moved=false;return;}
   var wb=e.target.closest('[data-w]');
   var cur=+(dial.dataset.wave||(dial.querySelector('text')&&/wave table/.test(dial.querySelector('text').textContent)?9:2));
   if(pop)close();
@@ -212,7 +213,9 @@ document.addEventListener('click',function(e){
   e.stopPropagation();
 },true);
 document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
-document.querySelectorAll('[data-wavedial] svg[aria-label^="Waveform"]').forEach(function(s){s.style.cursor='pointer';s.setAttribute('tabindex','0');s.setAttribute('role','button');s.setAttribute('title','Click to choose a waveform');
+document.querySelectorAll('[data-wavedial] svg[aria-label^="Waveform"]').forEach(function(s){s.style.cursor='pointer';s.setAttribute('tabindex','0');s.setAttribute('role','button');s.setAttribute('title','Hold and drag up or down to go through the waveforms, click to see them all');s.style.touchAction='none';
+  s.addEventListener('pointerdown',function(e){var dial=s.closest('[data-wavedial]'),y=e.clientY,w0=+(dial.dataset.wave||2);dial._moved=false;s.setPointerCapture(e.pointerId);
+    function mv(ev){var n=Math.trunc((y-ev.clientY)/7);if(n)dial._moved=true;if(dial._moved)apply(dial,Math.max(0,Math.min(71,w0+n)));}function up(){s.removeEventListener('pointermove',mv);s.removeEventListener('pointerup',up);}s.addEventListener('pointermove',mv);s.addEventListener('pointerup',up);});
   s.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();s.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});});
 
 // ---- live values: Semitone / Pitch Wheel boxes, pulse width and cents knobs, and the menu rows follow the controls ----
@@ -285,7 +288,7 @@ function setupMix(){
   function drawE(){if(!env)return;var q=pts(),p=q.p,path=env.querySelector('path'),cs=env.querySelectorAll('circle'),ls=env.querySelectorAll('line');
     path.setAttribute('d','M'+p.map(function(a){return a[0].toFixed(1)+','+a[1].toFixed(1);}).join(' L'));
     for(var i=0;i<cs.length&&i<4;i++){cs[i].setAttribute('cx',p[i+1][0]);cs[i].setAttribute('cy',p[i+1][1]);cs[i].style.cursor='grab';}
-    for(var j=0;j<ls.length&&j<3;j++){ls[j].setAttribute('x1',p[j+1][0]);ls[j].setAttribute('x2',p[j+1][0]);}}
+    for(var j=0;j<ls.length&&j<3;j++){ls[j].setAttribute('x1',p[j+1][0]);ls[j].setAttribute('x2',p[j+1][0]);}if(E.show)E.show();}
   if(env){var drag=null;env.style.touchAction='none';
     env.addEventListener('pointerdown',function(e){var r=env.getBoundingClientRect(),sx=300/r.width,sy=120/r.height,x=(e.clientX-r.left)*sx,y=(e.clientY-r.top)*sy,p=pts().p,h=0;
       for(var i=4;i>=1;i--){if(Math.hypot(p[i][0]-x,p[i][1]-y)<12){h=i;break;}}if(!h)return;e.preventDefault();env.setPointerCapture(e.pointerId);
@@ -293,7 +296,7 @@ function setupMix(){
     env.addEventListener('pointermove',function(e){if(!drag)return;var dx=(e.clientX-drag.x)*drag.sx,dy=(e.clientY-drag.y)*drag.sy,v=drag.v,c=function(n){return Math.max(0,Math.min(127,Math.round(n)));};
       if(drag.h===1)E.a=c(v.a+dx*127/(70*drag.k));else if(drag.h===2){E.d=c(v.d+dx*127/(70*drag.k));E.s=c(v.s-dy*127/94);}
       else if(drag.h===3){E.t=c(v.t+dx*127/(50*drag.k));bv[5]=E.t;drawB(5);}else E.r=c(v.r+dx*127/(70*drag.k));drawE();});
-    env.addEventListener('pointerup',function(){drag=null;});env.title='Amp envelope: drag the dots (attack, decay and sustain level, sustain time, release)';drawE();}
+    env.addEventListener('pointerup',function(){drag=null;});env.title='Amp envelope: drag the dots (attack, decay and sustain level, sustain time, release)';E.show=window.envKnobs?envKnobs(env,E,drawE):null;drawE();}
 }
 
 // ---- drop-down lists for the text boxes (list order assumed, like in the plugin) ----
