@@ -1,8 +1,11 @@
-**UltraNova Controller v0.8.6**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.7**, for the Novation UltraNova: VST3, CLAP and standalone app.
+
+**New in 0.8.7**
+- **Linux: UltraNova USB Helper.** Linux before 7.4 has no driver for the UltraNova, so it had no MIDI port. The helper gives it one: double click `linux/UltraNova-USB-Helper`, press Install, enter your password once. It starts by itself at login, works for the plugin and for your DAW, steps aside when Linux brings its own driver, and has a Remove button. MIDI only: the sound comes through the audio cables. **Not tried on a real UltraNova yet**; tested with a make-believe synth.
 
 **New in 0.8.6**
 - Linux: the DAW keeps the computer keyboard while you use the window. You can play notes and press the space bar right after turning a knob. Only a text field takes the keys while you type in it. Tested in a stand-in window, not yet in every DAW.
-- Linux: when the synth is plugged in but Linux has no driver for it, the window says "No Linux driver yet" in place of "Not found". Linux 7.4 brings the driver; a helper for older versions is being made.
+- Linux: when the synth is plugged in but Linux has no driver for it, the window says "Needs the USB helper" in place of "Not found".
 
 **New in 0.8.5**
 - Linux: one library for every DAW. ~/.local/share/Studio 87/UltraNova Controller, also a DAW installed as a Flatpak (Bitwig, Reaper and Ardour from Flathub). What an older version kept elsewhere (~/.config/Studio 87, or a Flatpak DAW's own folder under ~/.var/app) is copied there once, the newer file wins, and the old folder stays with a note in it.

@@ -14,6 +14,12 @@ macOS
   The installer is not notarized: if macOS blocks it, open System Settings > Privacy & Security and choose "Open Anyway".
   Remove: open "Uninstall UltraNova Controller" in the Applications folder.
 
+Linux before 7.4: the USB helper (first, whatever your DAW is)
+  These versions of Linux have no driver for the UltraNova. Double click linux/UltraNova-USB-Helper, press Install and enter
+  your password once. (If a double click does nothing: right-click, Properties, Permissions, Allow running as a program.)
+  The synth then shows up as "UltraNova MIDI". MIDI only: the sound comes through the audio cables.
+  Remove: open "UltraNova USB Helper" from the application menu and press Remove.
+
 Linux, DAW installed as a Flatpak (for example Bitwig, Reaper or Ardour from Flathub)
   1. Your DAW should use the org.freedesktop.Platform 25.08 runtime (check with: flatpak info <DAW id>, Runtime line).
   2. Install the file from the linux folder:

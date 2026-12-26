@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libx11-dev libxinerama-dev libxext-dev libxrandr-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+          sudo apt-get install -y libasound2-dev libx11-dev libxinerama-dev libxext-dev libxrandr-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev libusb-1.0-0-dev libudev-dev
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; case "$ver" in [0-9]*.[0-9]*.[0-9]*) sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" CMakeLists.txt; rm -f CMakeLists.txt.bak;; esac
           git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git third_party/JUCE
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -134,6 +134,13 @@ jobs:
           find build \( -name "*.so" -path "*.vst3/*" -o -name "*.clap" -type f \) -exec strip {} \;
           mkdir -p out && tar -C "$(dirname "$v")" -czf "out/$NAME-linux-vst3.tar.gz" "$(basename "$v")"
           c=$(find build -name "*.clap" | head -1); tar -C "$(dirname "$c")" -czf "out/$NAME-linux-clap.tar.gz" "$(basename "$c")"
+      - name: The USB helper (Linux before 7.4 has no driver for the UltraNova)
+        run: |
+          sudo apt-get install -y libusb-1.0-0-dev libudev-dev "linux-modules-extra-$(uname -r)" || sudo apt-get install -y libusb-1.0-0-dev libudev-dev
+          g++ -std=c++17 -O1 helper/test_bridge.cpp -o test_bridge -lasound -lusb-1.0 -lpthread && ./test_bridge
+          if sudo modprobe snd-seq; then sudo chmod a+rw /dev/snd/seq; ./test_bridge --port & sleep 1; ./test_bridge --talk; kill %1; else echo "::notice::no MIDI sequencer on this machine, the port test was left out"; fi
+          cmake -S helper -B build-helper -DCMAKE_BUILD_TYPE=Release && cmake --build build-helper --parallel 4
+          cp build-helper/UltraNovaUsbHelper_artefacts/Release/UltraNova-USB-Helper out/
       - uses: actions/upload-artifact@v4
         with:
           name: linux-native
@@ -186,7 +193,7 @@ jobs:
           tag="$GITHUB_REF_NAME"; if [ "$GITHUB_REF_TYPE" != "tag" ]; then tag="${TAGIN:-dev}"; fi
           d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux"
           cp parts/windows/*.exe "$d/windows/"; cp parts/macos/*.pkg "$d/macos/" 2>/dev/null || echo "no macOS installer in this build" > "$d/macos/NOT-INCLUDED.txt"
-          cp parts/linux-native/* parts/flatpak-*/* "$d/linux/"
+          cp parts/linux-native/* parts/flatpak-*/* "$d/linux/"; chmod +x "$d/linux/UltraNova-USB-Helper"
           cp parts/manual/*.pdf "$d/"; cp LICENSE "$d/"
           cp packaging/INSTALL.txt "$d/INSTALL.txt"
           (cd "$d" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)

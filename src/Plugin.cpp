@@ -241,7 +241,7 @@ public:
     juce::String midiText() const
     {
         if (wrapperType == wrapperType_Standalone) return "Set in Options"; using S = nova::SynthPort::State;
-        switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return pluggedInWithoutDriver() ? "No Linux driver yet" : "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
+        switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return pluggedInWithoutDriver() ? "Needs the USB helper" : "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
     }
     juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : sound.isOpen() ? sound.deviceName + ", " + juce::String(juce::roundToInt(sound.delayMs())) + " ms" : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
     bool midiProblem() const { using S = nova::SynthPort::State; const auto st = link.state.load(); return st == S::Busy || st == S::Missing; }

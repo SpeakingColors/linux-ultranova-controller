@@ -11,7 +11,9 @@
 - [ ] Drag a bank out of the window; own category and genre lists
 
 ## Done
-- [x] 0.8.6: the DAW keeps the computer keyboard on Linux; "No Linux driver yet" when the synth is plugged in without a driver
+- [ ] UltraNova USB Helper on a real synth: connect, read a bank, store a patch
+- [x] 0.8.7: UltraNova USB Helper for Linux before 7.4 (helper/)
+- [x] 0.8.6: the DAW keeps the computer keyboard on Linux; "Needs the USB helper" when the synth is plugged in without a driver
 - [x] 0.8.5: Linux: one data folder for every DAW, also Flatpak ones
 - [x] 0.8.4: remembers window size, ports and channels; smoother bank reading
 - [x] 0.8.3: effect knobs reachable, waveforms by dragging, envelope knobs, a check that the synth took each control
