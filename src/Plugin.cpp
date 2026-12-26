@@ -227,10 +227,21 @@ public:
         if (sound.isOpen() && ++logWait >= 20) { logWait = 0; const auto r = sound.report(); if (r.isNotEmpty()) { const auto f = unova::defaultLibraryRoot().getChildFile("sound-log.txt"); f.getParentDirectory().createDirectory(); f.replaceWithText(r); } }
         if (sound.isOpen()) soundWait = 0; if (soundChoice != kOff && soundTried && (sound.lost() || (!sound.isOpen() && (changed || (++soundWait % 8 == 0 && soundWait <= 80))))) connectSound();   // a busy or late input: once more every four seconds, for forty seconds
     }
+    // The synth hangs on the USB cable, but this Linux gives it no MIDI port (its driver is in Linux 7.4 and newer). Looked at every two seconds at most.
+    static bool pluggedInWithoutDriver()
+    {
+       #if JUCE_LINUX
+        static juce::uint32 at = 0; static bool there = false; const auto now = juce::Time::getMillisecondCounter(); if (at != 0 && now - at < 2000) return there; at = now | 1u; there = false;
+        for (const auto& d : juce::File("/sys/bus/usb/devices").findChildFiles(juce::File::findDirectories, false)) if (d.getChildFile("idVendor").loadFileAsString().trim() == "1235" && d.getChildFile("idProduct").loadFileAsString().trim() == "0011") there = true;
+        return there;
+       #else
+        return false;
+       #endif
+    }
     juce::String midiText() const
     {
         if (wrapperType == wrapperType_Standalone) return "Set in Options"; using S = nova::SynthPort::State;
-        switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
+        switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return pluggedInWithoutDriver() ? "No Linux driver yet" : "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
     }
     juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : sound.isOpen() ? sound.deviceName + ", " + juce::String(juce::roundToInt(sound.delayMs())) + " ms" : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
     bool midiProblem() const { using S = nova::SynthPort::State; const auto st = link.state.load(); return st == S::Busy || st == S::Missing; }

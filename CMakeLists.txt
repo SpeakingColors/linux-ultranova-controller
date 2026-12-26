@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraNovaController VERSION 0.8.5 LANGUAGES C CXX)
+project(UltraNovaController VERSION 0.8.6 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -13,6 +13,8 @@ add_test(NAME core COMMAND core_test ${CMAKE_SOURCE_DIR}/map/params.csv)
 # The plugin needs JUCE. CI clones it into third_party/JUCE.
 if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
     add_subdirectory(third_party/JUCE)
+    include(cmake/HostKeys.cmake)   # the DAW keeps the computer keyboard on Linux
+    s87_host_keys(${CMAKE_SOURCE_DIR}/third_party/JUCE)
     include(FetchContent)
     FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG main GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(cat_ui)
@@ -50,4 +52,12 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
     target_compile_definitions(window_test PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="UltraNova Controller" JucePlugin_VersionString="test" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=1)
     set_target_properties(window_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
     target_link_libraries(window_test PRIVATE UltraNovaControllerData cat_ui::cat_ui juce::juce_audio_utils juce::juce_recommended_config_flags)
+    if(UNIX AND NOT APPLE)      # who gets the computer keyboard while the plugin window is used, with real clicks and keys: build with --target keys_test, run with xvfb-run
+        juce_add_console_app(keys_test PRODUCT_NAME keys_test)
+        target_sources(keys_test PRIVATE tests/linux_keys.cpp)
+        target_include_directories(keys_test PRIVATE src)
+        target_compile_definitions(keys_test PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="UltraNova Controller" JucePlugin_VersionString="test" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=1)
+        target_link_libraries(keys_test PRIVATE UltraNovaControllerData cat_ui::cat_ui juce::juce_audio_utils juce::juce_recommended_config_flags X11 Xtst)
+        set_target_properties(keys_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
 endif()

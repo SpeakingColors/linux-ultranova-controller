@@ -1,4 +1,8 @@
-**UltraNova Controller v0.8.5**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.6**, for the Novation UltraNova: VST3, CLAP and standalone app.
+
+**New in 0.8.6**
+- Linux: the DAW keeps the computer keyboard while you use the window. You can play notes and press the space bar right after turning a knob. Only a text field takes the keys while you type in it. Tested in a stand-in window, not yet in every DAW.
+- Linux: when the synth is plugged in but Linux has no driver for it, the window says "No Linux driver yet" in place of "Not found". Linux 7.4 brings the driver; a helper for older versions is being made.
 
 **New in 0.8.5**
 - Linux: one library for every DAW. ~/.local/share/Studio 87/UltraNova Controller, also a DAW installed as a Flatpak (Bitwig, Reaper and Ardour from Flathub). What an older version kept elsewhere (~/.config/Studio 87, or a Flatpak DAW's own folder under ~/.var/app) is copied there once, the newer file wins, and the old folder stays with a note in it.
@@ -38,6 +42,6 @@
 **Good to know**
 - If you automated one of the list controls with v0.8.0, check that lane: the lists have their real length now.
 - The UltraNova has no MPE.
-- Early build: back up your banks first (Librarian, right-click a bank).
+- Back up your banks first (Librarian, right-click a bank).
 
 One zip: Windows installer, macOS installer, Linux Flatpak and plain VST3, PDF manual, INSTALL.txt. The windows/, macos/ and linux/ folders say what to do. Works offline. Free and open source (AGPL-3.0). Not affiliated with Novation.
