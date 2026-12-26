@@ -1,4 +1,7 @@
-**UltraNova Controller v0.8.4**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.5**, for the Novation UltraNova: VST3, CLAP and standalone app.
+
+**New in 0.8.5**
+- Linux: one library for every DAW. ~/.local/share/Studio 87/UltraNova Controller, also a DAW installed as a Flatpak (Bitwig, Reaper and Ardour from Flathub). What an older version kept elsewhere (~/.config/Studio 87, or a Flatpak DAW's own folder under ~/.var/app) is copied there once, the newer file wins, and the old folder stays with a note in it.
 
 **New in 0.8.4**
 - The window size, the MIDI port, the sound input and the MIDI channels are remembered. A new instance starts the way you last set it up; projects keep their own.

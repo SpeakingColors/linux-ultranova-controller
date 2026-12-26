@@ -65,6 +65,7 @@ UltraNova Controller is a plugin (VST3 and CLAP) and an app for the Novation Ult
 - Gear button: MIDI channels, Send all, and every control in pages with search and groups.
 
 # Window
+- On Linux every DAW uses the same folder, ~/.local/share/Studio 87/UltraNova Controller, also a DAW installed as a Flatpak (Bitwig, Reaper and Ardour from Flathub). What an older version kept elsewhere (~/.config/Studio 87, or a Flatpak DAW's own folder under ~/.var/app) is copied there once, the newer file wins, and the old folder stays with a note in it.
 - The window size, the Synth and Sound boxes and the MIDI channels are remembered: a new UltraNova Controller starts the way you last set it up. A project keeps its own setup.
 - Resize by dragging any edge or corner; the shape stays the same, and the window opens at the size you left it. Hover a control for its address (CC or NRPN number).
 - Free and open source.

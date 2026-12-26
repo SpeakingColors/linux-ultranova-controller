@@ -4,6 +4,9 @@
 // The synth side is in src/Device.h. A click on Bank A to D shows what is in the synth and saves nothing. Storing to the synth always
 // asks first, saves the patches it is about to replace in the Backups folder, and reads every patch back.
 #pragma once
+#if JUCE_LINUX
+#include "../Studio87Data.h"
+#endif
 #include <functional>
 #include <map>
 #include <memory>
@@ -23,6 +26,7 @@ inline lib::fs::path toPath(const juce::File& f) { return lib::fs::u8path(f.getF
 inline juce::File defaultLibraryRoot()
 {
 #if JUCE_LINUX
+    if (const auto d = s87::productDir("UltraNova Controller"); !d.empty()) return toFile(d).getChildFile("library");   // one folder for every DAW, also Flatpak ones
     juce::File base = juce::SystemStats::getEnvironmentVariable("XDG_DATA_HOME", {}).isNotEmpty() ? juce::File(juce::SystemStats::getEnvironmentVariable("XDG_DATA_HOME", {}))
                                                                                                    : juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".local/share");
 #elif JUCE_MAC
