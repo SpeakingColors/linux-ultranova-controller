@@ -26,6 +26,8 @@ public:
     }
     static juce::StringArray inputs() { auto t = makeType(); return t ? t->getDeviceNames(true) : juce::StringArray(); }
     static bool isNova(const juce::String& n) { return n.containsIgnoreCase("ultranova"); }
+    // On Linux a sound card another program holds (the DAW or the sound server) reports "no channels".
+    static juce::String plain(const juce::String& e) { return e.isEmpty() ? juce::String("Could not open the sound") : e.containsIgnoreCase("no channels") || e.containsIgnoreCase("busy") ? juce::String("In use by another program") : e; }
     // wanted: empty = the UltraNova's own USB audio. Message thread.
     bool open(const juce::String& wanted, double hostRate, int hostBlock)
     {
@@ -35,11 +37,12 @@ public:
         std::unique_ptr<juce::AudioIODevice> d(t->createDevice({}, name)); if (!d) { error = "Could not open the sound"; return false; }
         double rate = d->getCurrentSampleRate(); const auto rates = d->getAvailableSampleRates(); if (!rates.contains(rate)) rate = rates.contains(hostRate) ? hostRate : rates.isEmpty() ? 48000.0 : rates.getLast();
         juce::BigInteger in; in.setRange(0, juce::jmin(2, juce::jmax(1, d->getInputChannelNames().size())), true);
-        const auto err = d->open(in, {}, rate, d->getDefaultBufferSize()); if (err.isNotEmpty() || !d->isOpen()) { error = err.isNotEmpty() ? err : "Could not open the sound"; return false; }
+        const auto err = d->open(in, {}, rate, d->getDefaultBufferSize()); if (err.isNotEmpty() || !d->isOpen()) { error = plain(err); return false; }
         { const juce::SpinLock::ScopedLockType l(lock); bridge.prepare(d->getCurrentSampleRate(), hostRate, d->getCurrentBufferSizeSamples(), hostBlock); }
         device = std::move(d); deviceName = name; error.clear(); active = true; openedAt = juce::Time::getMillisecondCounter(); firstFrames = 0; info = juce::String(device->getCurrentSampleRate(), 0) + " Hz, block " + juce::String(device->getCurrentBufferSizeSamples()) + ", " + juce::String(device->getCurrentBitDepth()) + " bit; DAW " + juce::String(hostRate, 0) + " Hz, block " + juce::String(hostBlock); device->start(this); return true;
     }
     void close() { active = false; if (device) { device->stop(); device->close(); device.reset(); } deviceName.clear(); }
+    bool isRunning() const { return active.load(); }   // any thread
     bool isOpen() const { return device != nullptr && active.load(); }
     bool lost() const { return failed.load(); }
     void addTo(juce::AudioBuffer<float>& b)   // audio thread

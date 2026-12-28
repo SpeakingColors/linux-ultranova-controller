@@ -9,6 +9,7 @@
 #include "Device.h"
 #include "SynthLink.h"
 #include "ui/UnovaUi.h"
+#include <clap-juce-extensions/clap-juce-extensions.h>
 
 namespace
 {
@@ -51,10 +52,10 @@ ctl::ParseResult loadMap()
 }
 }
 
-class CtlProcessor : public juce::AudioProcessor, public dev::Port, private juce::AudioProcessorParameter::Listener, private juce::Timer
+class CtlProcessor : public juce::AudioProcessor, public juce::VST3ClientExtensions, public clap_juce_extensions::clap_juce_audio_processor_capabilities, public dev::Port, private juce::AudioProcessorParameter::Listener, private juce::Timer
 {
 public:
-    CtlProcessor() : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)), mapRes(loadMap()), decoder(mapRes.params), outbox(mapRes.params)
+    CtlProcessor() : AudioProcessor(buses()), mapRes(loadMap()), decoder(mapRes.params), outbox(mapRes.params)
     {
         auto ch = std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ "midi_channel", 1 }, "MIDI channel", 1, 16, 1);
         channelParam = ch.get(); addParameter(ch.release());
@@ -84,6 +85,15 @@ public:
         link.collect = [this](juce::MidiBuffer& m) { const juce::SpinLock::ScopedLockType l(outLock); toSynth(m, 12); };
         useMine(); startTimerHz(30);
     }
+    // In a DAW there is a second way for the synth's sound to come in: a side-chain input the DAW fills, for example with the audio
+    // interface's inputs the synth is plugged into. The app has none, or it would open the microphone.
+    static BusesProperties buses()
+    {
+        const auto out = BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true);
+        return juce::PluginHostType::getPluginLoadedAs() == wrapperType_Standalone ? out : out.withInput("Synth sound", juce::AudioChannelSet::stereo(), true);
+    }
+    bool getPluginHasMainInput() const override { return false; }   // VST3 and CLAP: a side chain, not the track's own signal
+    bool isInputMain(int) override { return false; }
     // What the user set up last: window size, synth port, sound input and MIDI channels. A new instance starts with it; a project keeps its own.
     static juce::File mineFile() { return unova::defaultLibraryRoot().getSiblingFile("my-setup.txt"); }
     static std::map<juce::String, juce::String> mine() { std::map<juce::String, juce::String> m; for (auto& l : juce::StringArray::fromLines(mineFile().loadFileAsString())) if (l.containsChar('=')) m[l.upToFirstOccurrenceOf("=", false, false)] = l.fromFirstOccurrenceOf("=", false, false); return m; }
@@ -92,7 +102,7 @@ public:
     void useMine()
     {
         const auto m = mine(); const auto get = [&m](const char* k) { const auto it = m.find(k); return it == m.end() ? juce::String() : it->second; };
-        midiChoice = get("synth_port"); soundChoice = get("synth_sound"); if (const int w = get("window").getIntValue(); w >= 674 && w <= 2696) editorWidth = w;
+        midiChoice = get("synth_port"); setSoundChoice(get("synth_sound")); if (const int w = get("window").getIntValue(); w >= 674 && w <= 2696) editorWidth = w;
         if (const int c = get("send_channel").getIntValue(); c >= 1 && c <= 16) *channelParam = c; if (const int c = get("receive_channel").getIntValue(); c >= 0 && c <= 16) *inChannelParam = c;
         shownSend = channelParam->get(); shownReceive = inChannelParam->get();
     }
@@ -145,9 +155,9 @@ public:
     unova::Here here;   // the patch the window shows; kept while the window is closed
     juce::uint32 blocksRun() const { return blocks.load() + link.ticks.load(); }   // stands still when the host or the standalone app has no audio running, and then no MIDI moves either
 
-    void prepareToPlay(double, int) override { if (!link.connected()) decoder.reset(); soundTried = false; }
+    void prepareToPlay(double, int) override { if (!link.connected()) decoder.reset(); soundTried = false; dawGain.reset(getSampleRate() > 0 ? getSampleRate() : 48000.0, 0.01); dawGain.setCurrentAndTargetValue(takesDaw() ? 1.0f : 0.0f); }
     void releaseResources() override {}
-    bool isBusesLayoutSupported(const BusesLayout& l) const override { const auto o = l.getMainOutputChannelSet(); return l.getMainInputChannelSet().isDisabled() && (o == juce::AudioChannelSet::stereo() || o == juce::AudioChannelSet::mono()); }
+    bool isBusesLayoutSupported(const BusesLayout& l) const override { const auto o = l.getMainOutputChannelSet(); const auto i = l.getChannelSet(true, 0); return (i.isDisabled() || i == juce::AudioChannelSet::stereo() || i == juce::AudioChannelSet::mono()) && (o == juce::AudioChannelSet::stereo() || o == juce::AudioChannelSet::mono()); }
 
     // One message from the synth: a control change moves a control, a Novation dump goes to the librarian. Returns true when it was used up here.
     bool fromSynth(const juce::uint8* d, int n)
@@ -181,7 +191,7 @@ public:
 
     void processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override
     {
-        juce::ScopedNoDenormals nd; audio.clear(); blocks.fetch_add(1);
+        juce::ScopedNoDenormals nd; soundFromDaw(audio); blocks.fetch_add(1);
         const bool standalone = wrapperType == wrapperType_Standalone;
         if (!standalone && link.connected())
         {
@@ -208,12 +218,25 @@ public:
         float was = peak.load(); while (pk > was && !peak.compare_exchange_weak(was, pk)) {}
     }
 
+    // Turns the block into what the DAW sent on the side-chain input, or into silence. Input and output share the same channels.
+    void soundFromDaw(juce::AudioBuffer<float>& audio)
+    {
+        const int in = juce::jmin(getChannelCountOfBus(true, 0), audio.getNumChannels()), out = juce::jmin(getChannelCountOfBus(false, 0), audio.getNumChannels()), n = audio.getNumSamples(); dawGain.setTargetValue(takesDaw() ? 1.0f : 0.0f);
+        if (in < 1 || (!dawGain.isSmoothing() && dawGain.getTargetValue() <= 0.0f)) { dawGain.skip(n); audio.clear(); return; }
+        if (in == 1 && out == 2) audio.copyFrom(1, 0, audio, 0, 0, n); else if (in == 2 && out == 1) { audio.addFrom(0, 0, audio, 1, 0, n); audio.applyGain(0, 0, n, 0.5f); }
+        dawGain.applyGain(audio, n); for (int c = out; c < audio.getNumChannels(); ++c) audio.clear(c, 0, n);
+    }
+    // Chosen in the Sound box, or by itself while the synth's own USB sound is not there. Never together with an input the plugin opened: the synth would be heard twice.
+    bool takesDaw() const { return dawMode.load() == 2 || (dawMode.load() == 1 && !sound.isRunning()); }
+    void setSoundChoice(const juce::String& n) { soundChoice = n; dawMode = n == kDaw ? 2 : n.isEmpty() ? 1 : 0; }
+    juce::SmoothedValue<float> dawGain; std::atomic<int> dawMode { 1 };   // 0 no, 1 when there is no USB sound, 2 yes
+
     // ----- connection to the synth (message thread) -----
-    static constexpr const char* kOff = "off";
+    static constexpr const char* kOff = "off"; static constexpr const char* kDaw = "daw";
     nova::SynthPort link; nova::UsbSound sound; juce::String midiChoice, soundChoice; std::atomic<float> peak { 0 }; std::array<std::atomic<bool>, 128> lit {};
     void playKey(int note, int vel) { int a, na, b, nb; keyFifo.prepareToWrite(1, a, na, b, nb); if (na + nb < 1) return; keys[size_t(na ? a : b)] = note << 8 | juce::jlimit(0, 127, vel); keyFifo.finishedWrite(1); lit[size_t(note & 127)] = vel > 0; }
     void connectMidi() { if (wrapperType == wrapperType_Standalone) return; if (midiChoice == kOff) { link.close(); return; } link.open(midiChoice); }
-    void connectSound() { if (soundChoice == kOff || getSampleRate() <= 0) { sound.close(); if (soundChoice == kOff) sound.error.clear(); return; } sound.open(soundChoice, getSampleRate(), getBlockSize()); }
+    void connectSound() { const bool none = soundChoice == kOff || soundChoice == kDaw; if (none || getSampleRate() <= 0) { sound.close(); if (none) sound.error.clear(); return; } sound.open(soundChoice, getSampleRate(), getBlockSize()); }
     void keepConnected()   // twice a second, on the message thread
     {
         if (getSampleRate() > 0 && !soundTried) { soundTried = true; connectSound(); }
@@ -225,7 +248,7 @@ public:
             else if (!link.connected() && (changed || ++retry >= 6)) { retry = 0; connectMidi(); }
         }
         if (sound.isOpen() && ++logWait >= 20) { logWait = 0; const auto r = sound.report(); if (r.isNotEmpty()) { const auto f = unova::defaultLibraryRoot().getChildFile("sound-log.txt"); f.getParentDirectory().createDirectory(); f.replaceWithText(r); } }
-        if (sound.isOpen()) soundWait = 0; if (soundChoice != kOff && soundTried && (sound.lost() || (!sound.isOpen() && (changed || (++soundWait % 8 == 0 && soundWait <= 80))))) connectSound();   // a busy or late input: once more every four seconds, for forty seconds
+        if (sound.isOpen()) soundWait = 0; if (soundChoice != kOff && soundChoice != kDaw && soundTried && (sound.lost() || (!sound.isOpen() && (changed || (++soundWait % 8 == 0 && soundWait <= 80))))) connectSound();   // a busy or late input: once more every four seconds, for forty seconds
     }
     // The synth hangs on the USB cable, but this Linux gives it no MIDI port (its driver is in Linux 7.4 and newer). Looked at every two seconds at most.
     static bool pluggedInWithoutDriver()
@@ -243,7 +266,7 @@ public:
         if (wrapperType == wrapperType_Standalone) return "Set in Options"; using S = nova::SynthPort::State;
         switch (link.state.load()) { case S::Connected: return link.name; case S::Busy: return "Port is in use"; case S::Missing: return pluggedInWithoutDriver() ? "Needs the USB helper" : "Not found"; default: return midiChoice == kOff ? "Off (through the DAW)" : "Connecting..."; }
     }
-    juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : sound.isOpen() ? sound.deviceName + ", " + juce::String(juce::roundToInt(sound.delayMs())) + " ms" : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
+    juce::String soundText() const { return soundChoice == kOff ? juce::String("Off") : soundChoice == kDaw ? juce::String(getChannelCountOfBus(true, 0) > 0 ? "From the DAW" : "From the DAW: input is off") : sound.isOpen() ? sound.deviceName + ", " + juce::String(juce::roundToInt(sound.delayMs())) + " ms" : sound.error.isNotEmpty() ? sound.error : juce::String("Waiting"); }
     bool midiProblem() const { using S = nova::SynthPort::State; const auto st = link.state.load(); return st == S::Busy || st == S::Missing; }
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -279,7 +302,7 @@ public:
             if (readInt(*x, "editor_w", 0, 20000, v)) editorWidth = v;
             libraryRoot = x->getStringAttribute("lib_root");
             const auto m = x->getStringAttribute("synth_port", midiChoice), sd = x->getStringAttribute("synth_sound", soundChoice);   // projects of older versions say nothing when nothing was chosen: they get the last setup
-            if (m != midiChoice) { midiChoice = m; reconnect = true; } if (sd != soundChoice) { soundChoice = sd; soundTried = false; }
+            if (m != midiChoice) { midiChoice = m; reconnect = true; } if (sd != soundChoice) { setSoundChoice(sd); soundTried = false; }
             if (readInt(*x, "midi_channel", 1, 16, v)) *channelParam = v;
             if (readInt(*x, "midi_in_channel", 0, 16, v)) *inChannelParam = v;
             shownSend = channelParam->get(); shownReceive = inChannelParam->get();
@@ -367,11 +390,11 @@ juce::AudioProcessorEditor* CtlProcessor::createEditor()
     };
     ed->params.sendAll = [this] { sendAll(); }; ed->params.sendChannel = channelParam; ed->params.receiveChannel = inChannelParam;
     ed->link.midiText = [this] { return midiText(); }; ed->link.soundText = [this] { return soundText(); }; ed->link.problem = [this] { return midiProblem(); };
-    ed->link.soundOpen = [this] { return sound.isOpen(); }; ed->link.key = [this](int n, int v) { playKey(n, v); }; ed->link.lit = [this](int n) { return lit[size_t(n & 127)].load(); }; ed->link.peak = [this] { return peak.exchange(0.0f); };
+    ed->link.soundOpen = [this] { return sound.isOpen(); }; ed->link.hasDaw = getBusCount(true) > 0; ed->link.key = [this](int n, int v) { playKey(n, v); }; ed->link.lit = [this](int n) { return lit[size_t(n & 127)].load(); }; ed->link.peak = [this] { return peak.exchange(0.0f); };
     ed->link.midiNames = [] { return nova::SynthPort::names(); }; ed->link.soundNames = [] { return nova::UsbSound::inputs(); };
     ed->link.midiChoice = [this] { return midiChoice; }; ed->link.soundChoice = [this] { return soundChoice; };
     ed->link.chooseMidi = [this](const juce::String& n) { midiChoice = n; remember("synth_port", n); connectMidi(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
-    ed->link.chooseSound = [this](const juce::String& n) { soundChoice = n; remember("synth_sound", n); connectSound(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
+    ed->link.chooseSound = [this](const juce::String& n) { setSoundChoice(n); remember("synth_sound", n); connectSound(); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); };
     ed->fresh = !stateLoaded; ed->port = this; ed->here = &here; ed->blocksRun = [this] { return blocksRun(); };
     ed->showPage(std::getenv("UNOVA_PAGE") ? std::getenv("UNOVA_PAGE") : "osc");   // build the first page again now that the hooks exist
     return ed;

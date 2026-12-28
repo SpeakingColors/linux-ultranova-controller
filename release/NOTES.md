@@ -1,4 +1,8 @@
-**UltraNova Controller v0.8.7**, for the Novation UltraNova: VST3, CLAP and standalone app.
+**UltraNova Controller v0.8.8**, for the Novation UltraNova: VST3, CLAP and standalone app.
+
+**New in 0.8.8**
+- **A second way to hear the synth: From the DAW.** The plugin has a side-chain input now. Plug the UltraNova's audio cables into your interface, choose "From the DAW" in the Sound box, and pick that input as the plugin's side chain in your DAW. Notes, knobs and sound are then on one track, the level meter works, and the plugin adds no delay of its own. The old way (the synth's USB sound, or an input the plugin opens itself) is still there; the two never play together. Tested in a stand-in host, not yet in every DAW.
+- The Sound box says "In use by another program" in place of "no channels", and its hint says what to do.
 
 **New in 0.8.7**
 - **Linux: UltraNova USB Helper.** Linux before 7.4 has no driver for the UltraNova, so it had no MIDI port. The helper gives it one: double click `linux/UltraNova-USB-Helper`, press Install, enter your password once. It starts by itself at login, works for the plugin and for your DAW, steps aside when Linux brings its own driver, and has a Remove button. MIDI only: the sound comes through the audio cables. **Not tried on a real UltraNova yet**; tested with a make-believe synth.

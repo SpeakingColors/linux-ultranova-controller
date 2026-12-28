@@ -7,7 +7,7 @@ namespace unova
 {
 struct LinkHooks
 {
-    std::function<juce::String()> midiText, soundText, midiChoice, soundChoice; std::function<bool()> problem, soundOpen; std::function<juce::StringArray()> midiNames, soundNames;
+    std::function<juce::String()> midiText, soundText, midiChoice, soundChoice; std::function<bool()> problem, soundOpen; bool hasDaw = false; std::function<juce::StringArray()> midiNames, soundNames;
     std::function<void(const juce::String&)> chooseMidi, chooseSound; std::function<void(int, int)> key; std::function<bool(int)> lit; std::function<float()> peak;
 };
 
@@ -45,7 +45,7 @@ public:
     {
         const auto p = getMouseXYRelative();
         if (midiBox().contains(p)) return standalone ? "In the app the MIDI port is set with the Options button at the top left." : bad ? "The plugin cannot open the UltraNova's MIDI port. If it says in use, switch the UltraNova off in the DAW's MIDI settings and close the UltraNova app: only one program can use the port on Windows." : "The MIDI port the plugin uses to talk to the synth. Click to choose.";
-        if (soundBox().contains(p)) return "Where the plugin gets the synth's sound: the UltraNova's own USB audio, another input, or off. Click to choose.";
+        if (soundBox().contains(p)) return shownSound.startsWith("In use") ? "Another program, often the DAW itself, already uses this sound card, so the plugin cannot open it too. Click, choose From the DAW, then pick the synth's input in the side-chain box your DAW shows for this plugin." : shownSound.startsWith("From the DAW") ? "The DAW sends the synth's sound to the plugin. In the DAW, pick the audio interface input the synth is plugged into as this plugin's side-chain input." : "Where the plugin gets the synth's sound: the UltraNova's own USB audio, the DAW (its side-chain input), another input, or off. Click to choose.";
         if (meterBox().expanded(0, 10).contains(p)) return "Level of the synth's sound in this plugin, in dB.";
         return keyAt(p) >= 0 ? juce::String("Click or drag to play the synth. Lower on a key is louder.") + (standalone ? " Computer keys A to K play too, Z and X change the octave." : "") : juce::String();
     }
@@ -79,9 +79,9 @@ private:
     void menu(bool midi)
     {
         if (midi && standalone) return; auto choose = midi ? hooks.chooseMidi : hooks.chooseSound; if (!choose) return; const auto names = midi ? hooks.midiNames() : hooks.soundNames(); const auto cur = midi ? hooks.midiChoice() : hooks.soundChoice();
-        juce::PopupMenu m; m.setLookAndFeel(&getLookAndFeel()); m.addItem(1, midi ? "Find the UltraNova by itself" : "The UltraNova's USB sound", true, cur.isEmpty()); m.addItem(2, midi ? "Off: send MIDI through the DAW" : "Off", true, cur == "off"); m.addSeparator();
+        juce::PopupMenu m; m.setLookAndFeel(&getLookAndFeel()); m.addItem(1, midi ? "Find the UltraNova by itself" : "The UltraNova's USB sound", true, cur.isEmpty()); m.addItem(2, midi ? "Off: send MIDI through the DAW" : "Off", true, cur == "off"); if (!midi && hooks.hasDaw) m.addItem(3, "From the DAW: this plugin's side-chain input", true, cur == "daw"); m.addSeparator();
         for (int i = 0; i < names.size(); ++i) m.addItem(10 + i, names[i], true, cur == names[i]); if (names.isEmpty()) m.addItem(9, midi ? "No MIDI ports found" : "No sound inputs found", false);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(midi ? midiBox() : soundBox())), [safe = juce::Component::SafePointer<Strip>(this), choose, names](int r) { if (safe == nullptr || r < 1) return; if (r == 1) choose({}); else if (r == 2) choose("off"); else if (r >= 10) choose(names[r - 10]); });
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(midi ? midiBox() : soundBox())), [safe = juce::Component::SafePointer<Strip>(this), choose, names](int r) { if (safe == nullptr || r < 1) return; if (r == 1) choose({}); else if (r == 2) choose("off"); else if (r == 3) choose("daw"); else if (r >= 10) choose(names[r - 10]); });
     }
     void timerCallback() override
     {

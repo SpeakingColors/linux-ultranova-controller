@@ -90,6 +90,17 @@ int main(int argc, char** argv)
         { std::unique_ptr<juce::AudioProcessorEditor> e(n->createEditor()); ok(e->getWidth() == 1000, "window size: " + juce::String(e->getWidth())); }
         n->soundChoice = {}; n->editorWidth = 1500; juce::MemoryBlock mb; n->getStateInformation(mb); auto o = std::make_unique<CtlProcessor>(); o->setStateInformation(mb.getData(), int(mb.getSize())); ok(o->soundChoice.isEmpty() && o->editorWidth == 1500, "a project keeps its own");
     }
+    // the DAW's side-chain input: heard when chosen or when there is no USB sound, silent when Off, never twice
+    {
+        auto q = std::make_unique<CtlProcessor>(); q->midiChoice = CtlProcessor::kOff; q->prepareToPlay(48000, 512); ok(q->getBusCount(true) == 1 && !q->getPluginHasMainInput() && !q->isInputMain(0), "side-chain input");
+        auto level = [&](int channels) { juce::MidiBuffer m; float l = 0, r = 0; for (int k = 0; k < 6; ++k) { juce::AudioBuffer<float> b(2, 512); b.clear(); for (int c = 0; c < channels; ++c) for (int i = 0; i < 512; ++i) b.setSample(c, i, c ? -0.25f : 0.5f); q->processBlock(b, m); l = b.getSample(0, 511); r = b.getSample(1, 511); } return std::pair<float, float>(l, r); };
+        q->setSoundChoice("daw"); ok(level(2) == std::pair<float, float>(0.5f, -0.25f), "from the DAW, unchanged"); ok(q->peak.exchange(0) > 0.49f, "the meter shows it"); ok(q->soundText() == "From the DAW", q->soundText());
+        q->setSoundChoice("off"); ok(level(2) == std::pair<float, float>(0.0f, 0.0f), "off is silent"); q->setSoundChoice({}); ok(level(2).first == 0.5f, "no USB sound: the DAW's input by itself"); q->setSoundChoice("My input"); ok(level(2).first == 0.0f, "another input: not both");
+        float jump = 0, last = 0; juce::MidiBuffer m; for (int k = 0; k < 6; ++k) { if (k == 2) q->setSoundChoice("daw"); if (k == 4) q->setSoundChoice("off"); juce::AudioBuffer<float> b(2, 512); for (int c = 0; c < 2; ++c) juce::FloatVectorOperations::fill(b.getWritePointer(c), 1.0f, 512); q->processBlock(b, m); for (int i = 0; i < 512; ++i) { jump = juce::jmax(jump, std::abs(b.getSample(0, i) - last)); last = b.getSample(0, i); } } ok(jump < 0.01f, "no click when switching: " + juce::String(jump));
+        auto lay = [&](juce::AudioChannelSet i, juce::AudioChannelSet o) { juce::AudioProcessor::BusesLayout l; l.inputBuses.add(i); l.outputBuses.add(o); return q->setBusesLayout(l); }; const auto st = juce::AudioChannelSet::stereo(), mo = juce::AudioChannelSet::mono(), no = juce::AudioChannelSet::disabled(); q->setSoundChoice("daw");
+        ok(lay(mo, st) && level(1) == std::pair<float, float>(0.5f, 0.5f), "mono input on both sides"); ok(lay(no, st) && level(2).first == 0.0f, "input switched off"); ok(q->soundText().contains("off"), "and the box says so"); ok(lay(st, mo) && std::abs(level(2).first - 0.125f) < 1e-6f, "mono output");
+        ok(nova::UsbSound::plain("no channels") == "In use by another program", "plain words");
+    }
     // a synth that ignores NRPN gets the value inside the sound; its other values stay
     {
         auto p2 = std::make_unique<CtlProcessor>(); p2->midiChoice = CtlProcessor::kOff; p2->soundChoice = CtlProcessor::kOff; p2->libraryRoot = lib.getFullPathName(); p2->prepareToPlay(48000, 512); std::unique_ptr<juce::AudioProcessorEditor> e2(p2->createEditor());
